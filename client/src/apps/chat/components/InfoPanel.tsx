@@ -1,4 +1,4 @@
-import { Ban, Copy, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { Ban, Camera, Copy, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
@@ -128,6 +128,7 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
   const e = useEngine();
   const g = e.group(conv);
   const [editing, setEditing] = useState(false);
+  const [picture, setPicture] = useState(false);
   const [adding, setAdding] = useState(false);
   if (!g?.valid) {
     return (
@@ -145,7 +146,16 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
   return (
     <>
       <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
-        <Avatar avatar={g.image} name={g.name} seed={g.groupId} size={96} group />
+        {admin && !g.deleted ? (
+          <button type="button" onClick={() => setPicture(true)} className="group/pic relative rounded-full" aria-label="Change group picture" title="Change group picture">
+            <Avatar avatar={g.image} name={g.name} seed={g.groupId} size={96} group />
+            <span className="absolute bottom-0 right-0 grid size-8 place-items-center rounded-full border-2 border-panel bg-accent text-white shadow-card transition-transform group-hover/pic:scale-110">
+              <Camera className="size-4" />
+            </span>
+          </button>
+        ) : (
+          <Avatar avatar={g.image} name={g.name} seed={g.groupId} size={96} group />
+        )}
         <h3 className="mt-3 text-lg font-semibold">{g.name}</h3>
         <p className="mt-1 text-[13px] text-muted">
           Group · {g.members.size} {g.members.size === 1 ? 'participant' : 'participants'}
@@ -248,7 +258,50 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
 
       {editing && <EditGroup groupId={g.groupId} onClose={() => setEditing(false)} />}
       {adding && <AddMembers groupId={g.groupId} onClose={() => setAdding(false)} />}
+      {picture && <GroupPictureDialog groupId={g.groupId} onClose={() => setPicture(false)} />}
     </>
+  );
+}
+
+/** Just the group picture: upload a photo, pick an illustration or a pattern, or remove it. Admins only. */
+export function GroupPictureDialog({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+  const e = useEngine();
+  const g = e.groups.get(groupId);
+  const [image, setImage] = useState(g?.image ?? null);
+  const [busy, setBusy] = useState(false);
+  if (!g) return null;
+  const save = async () => {
+    if (image === g.image) return onClose();
+    setBusy(true);
+    try {
+      await e.updateGroup(groupId, { image });
+      e.toast('Group picture updated', 'success');
+      onClose();
+    } catch (err) {
+      e.toast((err as Error).message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Group picture"
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} disabled={busy || image === g.image}>
+            Save
+          </Button>
+        </div>
+      }
+    >
+      <div className="p-4 sm:p-5">
+        <AvatarPicker value={image} onChange={setImage} name={g.name} group />
+        <p className="mt-3 text-[12.5px] text-muted">Everyone in the group sees the new picture.</p>
+      </div>
+    </Modal>
   );
 }
 

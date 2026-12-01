@@ -320,3 +320,7 @@ In a direct chat with a contact, **Chat options → Shared pet** lets either per
 - **Change pet** switches it for both of you. **Minimise** and **Hide** are only for you; bring it back with **Show pet** in the chat menu.
 
 The choice of pet is a signed `pet` event (latest wins, never expires); feeding, feelings and play are signed `pet-act` events that expire with messages after 3 days. Both travel like messages, so someone who was offline sees the latest state when they come back, and an action plays live on both screens when it's under a minute old. All the art is 16 × 16 pixel sprites drawn in code; there are no image files.
+
+## Group picture
+
+Group admins can change the group picture by tapping it in **Group info** (it has a camera badge) or with **Chat options → Change group picture**: upload a photo, pick an illustration, a random pattern, or remove it. Everyone in the group sees it, with a "changed the group picture" line in the chat. Only admins can change it, because every member's app checks group changes. Illustrations and patterns are now accepted as group pictures too (before, only uploaded photos were kept).

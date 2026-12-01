@@ -14,6 +14,14 @@ export interface SignedInvite {
   sig: string;
 }
 
+
+/** A group picture: an uploaded photo, a built-in illustration ("ill:…") or a generated pattern ("gen:…"). */
+function groupImage(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  if (v.startsWith('data:image/')) return v;
+  return /^(ill|gen):[a-z0-9-]{1,40}$/i.test(v) ? v : null;
+}
+
 export function inviteSignable(inv: Omit<SignedInvite, 'sig'>): string {
   return signable(['urfree-chat-invite', 1, inv.groupId, inv.token, inv.by, inv.expiresAt, inv.maxUses]);
 }
@@ -147,7 +155,7 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<Gr
       st.valid = true;
       st.name = str(b.name, 80) ?? 'Group';
       st.description = str(b.description, 500) ?? '';
-      st.image = typeof b.image === 'string' && b.image.startsWith('data:image/') ? b.image : null;
+      st.image = groupImage(b.image);
       st.createdBy = e.author;
       st.createdAt = e.ts;
       st.members.set(e.author, { userId: e.author, pub: b.pub, role: 'admin', joinedAt: e.ts });
@@ -198,7 +206,7 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<Gr
         if (name !== null && name.trim()) st.name = name;
         if (description !== null) st.description = description;
         if (b.image === null) st.image = null;
-        else if (typeof b.image === 'string' && b.image.startsWith('data:image/')) st.image = b.image;
+        else if (groupImage(b.image)) st.image = groupImage(b.image);
         break;
       }
       case 'role': {

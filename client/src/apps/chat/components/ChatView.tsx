@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowDown,
+  Camera,
   CheckSquare,
   Copy,
   DoorOpen,
@@ -44,6 +45,7 @@ import { HugOverlay, KnockOverlay, SlapOverlay } from './Effects';
 import { BackgroundDialog, ForwardDialog, HereNow, LockSetupDialog, MuteDialog, SpotlightBar, SpotlightDialog, UnlockDialog, UnlockForm, mutedUntilText } from './ChatExtras';
 import type { MessageActions } from './Message';
 import { AdoptPetDialog, PetDock, usePetView } from './Pet';
+import { GroupPictureDialog } from './InfoPanel';
 import { setPetView } from '../lib/pet';
 import { openCall, useCall } from './VoiceCall';
 import type { Gesture } from '../lib/types';
@@ -75,7 +77,7 @@ export function ChatView({
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const [dialog, setDialog] = useState<'mute' | 'background' | 'lock-setup' | 'unlock-remove' | 'pet' | null>(null);
+  const [dialog, setDialog] = useState<'mute' | 'background' | 'lock-setup' | 'unlock-remove' | 'pet' | 'group-picture' | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [forwardIds, setForwardIds] = useState<string[] | null>(null);
   const [spotlightFor, setSpotlightFor] = useState<StoredEvent | null>(null);
@@ -388,6 +390,7 @@ export function ChatView({
             { label: 'Chat background', icon: Palette, hidden: locked, onSelect: () => setDialog('background') },
             { label: e.hasLock(conv.id) ? 'Remove chat lock' : 'Lock chat', icon: e.hasLock(conv.id) ? LockOpen : Lock, hidden: self, onSelect: lockToggle },
             { label: 'Invite people', icon: UserPlus, onSelect: onInvite, hidden: !isGroup || !e.isAdmin(conv.groupId!) || !!group?.deleted },
+            { label: 'Change group picture', icon: Camera, onSelect: () => setDialog('group-picture'), hidden: !isGroup || !e.isAdmin(conv.groupId!) || !!group?.deleted },
             { label: conv.pinned ? 'Unpin chat' : 'Pin chat', icon: Pin, onSelect: () => e.updateConv(conv.id, { pinned: !conv.pinned }) },
             {
               label: conv.muted ? (conv.mutedUntil ? `Unmute (muted until ${mutedUntilText(conv.mutedUntil)})` : 'Unmute') : 'Mute…',
@@ -605,6 +608,7 @@ export function ChatView({
         </div>
       )}
 
+      {dialog === 'group-picture' && conv.groupId && <GroupPictureDialog groupId={conv.groupId} onClose={() => setDialog(null)} />}
       {dialog === 'pet' && <AdoptPetDialog conv={conv.id} peerName={title} onClose={() => setDialog(null)} />}
       {dialog === 'mute' && <MuteDialog conv={conv.id} onClose={() => setDialog(null)} />}
       {dialog === 'background' && <BackgroundDialog conv={conv.id} onClose={() => setDialog(null)} />}
