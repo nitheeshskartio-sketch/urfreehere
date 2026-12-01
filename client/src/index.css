@@ -329,3 +329,213 @@ html[data-theme='dark'] .chat-bg-night {
   background: radial-gradient(rgb(255 255 255 / 0.5) 0.8px, transparent 1.3px) 0 0 / 46px 46px, radial-gradient(rgb(255 255 255 / 0.3) 0.8px, transparent 1.3px) 23px 17px / 46px 46px,
     linear-gradient(180deg, rgb(15 23 42 / 0.9), rgb(30 27 75 / 0.85)), rgb(var(--c-canvas));
 }
+
+/* ---- Festive animations ---------------------------------------------------------
+   Motion for the decorations above (nothing new is drawn). Slow and small so it
+   never pulls attention from the chat; the reduced-motion rule at the top of
+   this file turns all of it off for people who ask for that. */
+html {
+  --season-glow: 0 0 0 transparent;
+}
+html[data-season='christmas'] {
+  --season-glow: 0 0 10px rgb(214 40 57 / 0.35);
+}
+html[data-season='newyear'] {
+  --season-glow: 0 0 10px rgb(245 197 66 / 0.45);
+}
+html[data-season='onam'] {
+  --season-glow: 0 0 10px rgb(255 195 0 / 0.4);
+}
+html[data-season='diwali'] {
+  --season-glow: 0 0 12px rgb(255 140 0 / 0.5);
+}
+
+/* Rings turn slowly (each festival at its own pace). */
+html[data-season] .season-av:not(.has-ring)::before {
+  animation: season-spin 16s linear infinite;
+}
+html[data-season='newyear'] .season-av:not(.has-ring)::before {
+  animation: season-spin 7s linear infinite, season-shine 2.4s ease-in-out infinite alternate;
+}
+html[data-season='onam'] .season-av:not(.has-ring)::before {
+  animation: season-spin 24s linear infinite reverse;
+}
+html[data-season='diwali'] .season-av:not(.has-ring)::before {
+  animation: season-spin 12s linear infinite, season-shine 1.8s ease-in-out infinite alternate;
+}
+
+/* Ornaments: the tree sways, sparkles twinkle, the flower turns, the diya flickers. */
+html[data-season='christmas'] .season-av::after {
+  transform-origin: 50% 90%;
+  animation: season-sway 3.2s ease-in-out infinite;
+}
+html[data-season='newyear'] .season-av::after {
+  animation: season-sparkle 2.2s ease-in-out infinite;
+}
+html[data-season='onam'] .season-av::after {
+  animation: season-bloom 9s linear infinite;
+}
+html[data-season='diwali'] .season-av::after {
+  transform-origin: 50% 100%;
+  animation: season-flicker 1.6s ease-in-out infinite;
+}
+/* A little hop when you point at a picture. */
+html[data-season] .season-av:hover::after {
+  animation: season-hop 0.6s ease-out;
+}
+
+/* Top-bar line: Christmas lights chase, the Onam garland sways, diyas flicker. */
+html[data-season='christmas'] .season-strip {
+  animation: season-chase 1.8s steps(3) infinite, season-twinkle 2.8s ease-in-out infinite alternate;
+}
+html[data-season='onam'] .season-strip {
+  animation: season-garland 3.5s ease-in-out infinite alternate;
+}
+html[data-season='diwali'] .season-strip {
+  animation: season-diyas 2.6s linear infinite;
+}
+
+/* Greeting: the emoji bobs now and then, and the pill glows softly. */
+.season-greet {
+  animation: season-glow 3s ease-in-out infinite alternate;
+}
+.season-greet-emoji {
+  animation: season-bob 4s ease-in-out infinite;
+  transform-origin: 50% 80%;
+}
+.season-greet:hover .season-greet-emoji {
+  animation: season-hop 0.6s ease-out;
+}
+
+@keyframes season-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes season-shine {
+  from {
+    filter: brightness(0.95) saturate(0.95);
+  }
+  to {
+    filter: brightness(1.3) saturate(1.15);
+  }
+}
+@keyframes season-sway {
+  0%,
+  100% {
+    transform: rotate(-20deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes season-sparkle {
+  0%,
+  100% {
+    transform: rotate(-14deg) scale(0.85);
+    opacity: 0.75;
+  }
+  50% {
+    transform: rotate(10deg) scale(1.15);
+    opacity: 1;
+  }
+}
+@keyframes season-bloom {
+  to {
+    transform: rotate(346deg);
+  }
+}
+@keyframes season-flicker {
+  0%,
+  100% {
+    transform: rotate(-14deg) scale(1);
+    filter: drop-shadow(0 0 2px rgb(255 170 0 / 0.6));
+  }
+  20% {
+    transform: rotate(-12deg) scale(1.06, 0.97);
+    filter: drop-shadow(0 0 5px rgb(255 170 0 / 0.9));
+  }
+  45% {
+    transform: rotate(-15deg) scale(0.97, 1.04);
+    filter: drop-shadow(0 0 3px rgb(255 140 0 / 0.7));
+  }
+  70% {
+    transform: rotate(-13deg) scale(1.04, 0.98);
+    filter: drop-shadow(0 0 6px rgb(255 190 40 / 0.95));
+  }
+}
+@keyframes season-hop {
+  0% {
+    transform: translateY(0) rotate(-14deg) scale(1);
+  }
+  40% {
+    transform: translateY(-5px) rotate(4deg) scale(1.2);
+  }
+  100% {
+    transform: translateY(0) rotate(-14deg) scale(1);
+  }
+}
+@keyframes season-chase {
+  from {
+    background-position: 0 50%, 10px 50%, 20px 50%, 0 50%;
+  }
+  to {
+    background-position: 30px 50%, 40px 50%, 50px 50%, 0 50%;
+  }
+}
+@keyframes season-garland {
+  from {
+    background-position: 0 50%, 7px 50%;
+  }
+  to {
+    background-position: 5px 60%, 12px 40%;
+  }
+}
+@keyframes season-diyas {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  12% {
+    opacity: 1;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  35% {
+    opacity: 0.95;
+  }
+  52% {
+    opacity: 0.78;
+  }
+  70% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.8;
+  }
+}
+@keyframes season-glow {
+  from {
+    box-shadow: none;
+  }
+  to {
+    box-shadow: var(--season-glow);
+  }
+}
+@keyframes season-bob {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  78% {
+    transform: translateY(-2px) rotate(-12deg);
+  }
+  86% {
+    transform: translateY(0) rotate(10deg);
+  }
+  93% {
+    transform: translateY(-1px) rotate(-4deg);
+  }
+}
