@@ -237,16 +237,6 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
               Leave group
             </Button>
           )}
-          {admin && !g.deleted && (
-            <Button
-              variant="danger"
-              className="w-full"
-              onClick={() => window.confirm(`Delete "${g.name}" for everyone? Members keep their history but can't send messages.`) && void run(e.deleteGroup(g.groupId))}
-            >
-              <Trash2 />
-              Delete group
-            </Button>
-          )}
           <Button variant="ghost" className="w-full text-danger" onClick={() => window.confirm('Delete all messages in this group from this device?') && void e.clearHistory(conv.id)}>
             Delete chat history
           </Button>

@@ -327,4 +327,4 @@ Group admins can change the group picture by tapping it in **Group info** (it ha
 
 ## Leaving a group
 
-Anyone can leave a group, admins included; when the last admin leaves, the longest-standing member becomes admin. The last person to leave gets a warning ("You're the last one… Leaving deletes the group"), and leaving deletes the group: its invite links stop working and it shows "This group was deleted" (with **Remove from chat list**). If the last two people leave at the same moment (for example both offline), the group also counts as deleted once everyone is gone.
+Anyone can leave a group, admins included (**Leave group** in the ⋮ menu or in Group info). There is no "Delete group" button: a group ends only when its last person leaves. When the last admin leaves, the longest-standing member becomes admin. The last person to leave gets a warning ("You're the last one… Leaving deletes the group"), and leaving deletes the group: its invite links stop working and it shows "This group was deleted" (with **Remove from chat list**). If the last two people leave at the same moment (for example both offline), the group also counts as deleted once everyone is gone.

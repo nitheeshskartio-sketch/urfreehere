@@ -8,6 +8,7 @@ import {
   Forward,
   Lock,
   LockOpen,
+  LogOut,
   Palette,
   PawPrint,
   X,
@@ -399,6 +400,15 @@ export function ChatView({
               onSelect: () => (conv.muted ? e.updateConv(conv.id, { muted: false }) : setDialog('mute')),
             },
             { label: conv.archived ? 'Unarchive' : 'Archive', icon: Archive, onSelect: () => e.updateConv(conv.id, { archived: !conv.archived }) },
+            {
+              label: 'Leave group',
+              icon: LogOut,
+              danger: true,
+              hidden: !isGroup || !group?.members.has(e.me) || !!group?.deleted,
+              onSelect: () =>
+                window.confirm(e.isLastMember(conv.groupId!) ? `You're the last one in "${title}". Leaving deletes the group.` : `Leave "${title}"?`) &&
+                void e.leaveGroup(conv.groupId!).catch((err: Error) => e.toast(err.message, 'error')),
+            },
             {
               label: 'Block',
               icon: Ban,
