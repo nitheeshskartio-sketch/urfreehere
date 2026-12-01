@@ -16,6 +16,7 @@ import { AUTO_DOWNLOAD_LIMIT, MAX_FILE_SIZE, classify, imageInfo, isRealImage, m
 import { PeerSession, type ChatSession } from './peer';
 import { RelaySession } from './relay';
 import { ChatSignaling, lookupInvite, type AccountInfo, type AccountLinks, type AuthMode, type InviteLookup, type JoinRequest, type SignalData, type SignalingStatus } from './signaling';
+import { FEED_COOLDOWN_MS, FEEL_COOLDOWN_MS, FEELINGS, FOODS, PET_TYPES, PLAY_COOLDOWN_MS, fullness, type PetAct, type PetActEvent, type PetType } from './pet';
 import type {
   ChatEvent,
   Contact,
@@ -50,6 +51,8 @@ const HERE_PING_MS = 15_000;
 const HERE_TTL_MS = 40_000;
 /** My message counts as stuck (shows "Not sent · Retry") after this long without reaching anyone. */
 const STUCK_AFTER_MS = 20_000;
+/** Pet actions newer than this play live on the other screen; older ones only update its state. */
+const PET_LIVE_MS = 60_000;
 /** Locked chats lock again after the app has been in the background this long. */
 const RELOCK_AFTER_MS = 30_000;
 const SYNC_BATCH = 100;
@@ -106,7 +109,7 @@ const PURGE_AFTER_MISSING_MS = 24 * 60 * 60 * 1000;
 
 /** Real messages (not group operations, reactions or deletions). */
 export function isMessage(e: { kind: EventKind }) {
-  return e.kind !== 'op' && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight';
+  return e.kind !== 'op' && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act';
 }
 
 /** Applies text size, spacing and clock settings to the page. */
@@ -150,6 +153,19 @@ function stripEvent(e: StoredEvent): ChatEvent {
 /** Plays the full-screen emoji animation (listened to by the chat app). */
 export function emitBlast(emoji: string) {
   window.dispatchEvent(new CustomEvent('urchat:blast', { detail: emoji }));
+}
+
+/** A pet event to animate now (on both screens): { conv, author, ts, kind, body }. */
+export interface PetSignal {
+  conv: string;
+  author: string;
+  ts: number;
+  kind: 'pet' | 'pet-act';
+  body: Record<string, unknown>;
+}
+function emitPet(e: StoredEvent) {
+  const detail: PetSignal = { conv: e.conv, author: e.author, ts: e.ts, kind: e.kind as 'pet' | 'pet-act', body: e.body as Record<string, unknown> };
+  window.dispatchEvent(new CustomEvent('humble:pet', { detail }));
 }
 
 function withMode<T extends Record<string, unknown>>(body: T, mode: SendMode): T {
@@ -227,6 +243,13 @@ function validEvent(e: unknown): e is ChatEvent {
       return Object.keys(b).length === 0;
     case 'knock':
       return x.conv.startsWith('dm:') && Object.keys(b).length === 0;
+    case 'pet':
+      return x.conv.startsWith('dm:') && (PET_TYPES as readonly unknown[]).includes(b.type) && Object.keys(b).length === 1;
+    case 'pet-act':
+      if (!x.conv.startsWith('dm:')) return false;
+      if (b.a === 'feed') return (FOODS as readonly unknown[]).includes(b.f) && Object.keys(b).length === 2;
+      if (b.a === 'feel') return (FEELINGS as readonly unknown[]).includes(b.e) && Object.keys(b).length === 2;
+      return b.a === 'play' && Object.keys(b).length === 1;
     case 'spotlight':
       // A message to show at the top until `until` (at most 3 days), or target null to clear it.
       return (
@@ -350,6 +373,9 @@ export class ChatEngine {
   typing = new Map<ConvId, Map<UserId, number>>();
   /** Who has this chat open right now (from their "here" pings), until when. */
   here = new Map<ConvId, Map<UserId, number>>();
+  /** The shared pet per direct chat (latest choice wins), and what both people did with it. */
+  pets = new Map<ConvId, { type: PetType; author: UserId; ts: number; since: number }>();
+  petActs = new Map<ConvId, PetActEvent[]>();
   /** Latest spotlight per chat. */
   spotlights = new Map<ConvId, Spotlight>();
   /** Locked chats opened with the PIN in this session; locked again when the app is left. */
@@ -887,6 +913,16 @@ export class ChatEngine {
       const list = m.get(e.author) ?? [];
       list.push({ likes: Number(b.likes), dislikes: Number(b.dislikes), ts: e.ts });
       m.set(e.author, list);
+    } else if (e.kind === 'pet' && !e.local.deleted) {
+      const cur = this.pets.get(e.conv);
+      if (!cur || cur.ts <= e.ts) this.pets.set(e.conv, { type: b.type as PetType, author: e.author, ts: e.ts, since: cur?.since ?? e.ts });
+    } else if (e.kind === 'pet-act' && !e.local.deleted && !e.local.expired) {
+      const list = this.petActs.get(e.conv) ?? [];
+      if (!list.some((x) => x.id === e.id)) {
+        list.push({ id: e.id, author: e.author, ts: e.ts, act: { ...b } as PetAct });
+        list.sort((p, q) => p.ts - q.ts);
+        this.petActs.set(e.conv, list.slice(-300));
+      }
     } else if (e.kind === 'spotlight' && !e.local.deleted) {
       const cur = this.spotlights.get(e.conv);
       if (!cur || cur.ts <= e.ts) this.spotlights.set(e.conv, { target: (b.target as string | null) ?? '', until: Number(b.until), author: e.author, ts: e.ts });
@@ -939,7 +975,7 @@ export class ChatEngine {
   eventsOf(conv: ConvId): StoredEvent[] {
     const c = this.convs.get(conv);
     const cut = Math.max(c?.clearedBefore ?? 0, this.historyStart);
-    return (this.events.get(conv) ?? []).filter((e) => !e.local.deleted && !e.local.expired && e.ts > cut && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight');
+    return (this.events.get(conv) ?? []).filter((e) => !e.local.deleted && !e.local.expired && e.ts > cut && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act');
   }
 
   event(id: string | null | undefined): StoredEvent | undefined {
@@ -1397,7 +1433,7 @@ export class ChatEngine {
 
   /** Messages and what belongs to them; emoji, like totals and group membership never expire. */
   private isTooOld(e: StoredEvent) {
-    return !e.local.expired && e.kind !== 'op' && e.kind !== 'mood' && e.kind !== 'meter' && e.ts < Date.now() - MESSAGE_LIFETIME_MS;
+    return !e.local.expired && e.kind !== 'op' && e.kind !== 'mood' && e.kind !== 'meter' && e.kind !== 'pet' && e.ts < Date.now() - MESSAGE_LIFETIME_MS;
   }
 
   /** Removes a message's content (and its photo or file) but keeps its number for gap-free sync. */
@@ -1770,6 +1806,7 @@ export class ChatEngine {
   }
 
   private onNewIncoming(e: StoredEvent) {
+    if ((e.kind === 'pet' || e.kind === 'pet-act') && Date.now() - e.ts < PET_LIVE_MS) emitPet(e);
     if (!isMessage(e)) {
       if (e.kind === 'promise-reply' && e.author !== this.me && (e.body as Record<string, unknown>).answer === 'yes' && this.activeConv === e.conv && e.ts > this.historyStart) {
         emitBlast('🤝');
@@ -2332,6 +2369,56 @@ export class ChatEngine {
   hereIn(conv: ConvId): UserId[] {
     const now = Date.now();
     return [...(this.here.get(conv) ?? [])].filter(([u, until]) => until > now && this.peerStatus(u) !== 'offline').map(([u]) => u);
+  }
+
+  // --------------------------------------------------------- shared pet
+
+  petOf(conv: ConvId) {
+    return this.pets.get(conv) ?? null;
+  }
+
+  petActsOf(conv: ConvId): PetActEvent[] {
+    const cut = Date.now() - MESSAGE_LIFETIME_MS;
+    return (this.petActs.get(conv) ?? []).filter((x) => x.ts > cut);
+  }
+
+  /** 0–100, shared by both people. */
+  petFullness(conv: ConvId): number {
+    const pet = this.pets.get(conv);
+    if (!pet) return 0;
+    return fullness(
+      this.petActsOf(conv)
+        .filter((x) => x.act.a === 'feed')
+        .map((x) => x.ts),
+      pet.since,
+    );
+  }
+
+  /** Adopt a pet in a direct chat, or switch to another one. Both people see it. */
+  async setPet(conv: ConvId, type: PetType) {
+    if (!conv.startsWith('dm:') || this.isSelfChat(conv)) return;
+    const err = this.canPost(conv);
+    if (err) return this.toast(err, 'error');
+    if (this.pets.get(conv)?.type === type) return;
+    const e = await this.publish(await this.makeEvent(conv, 'pet', { type }));
+    emitPet(e);
+  }
+
+  /** Seconds until I can do this again (0: now). Stops feeding and feeling spam. */
+  petWait(conv: ConvId, a: PetAct['a']): number {
+    const gap = a === 'feed' ? FEED_COOLDOWN_MS : a === 'feel' ? FEEL_COOLDOWN_MS : PLAY_COOLDOWN_MS;
+    const last = [...(this.petActs.get(conv) ?? [])].reverse().find((x) => x.author === this.me && x.act.a === a);
+    return last ? Math.max(0, Math.ceil((last.ts + gap - Date.now()) / 1000)) : 0;
+  }
+
+  async petAct(conv: ConvId, act: PetAct) {
+    if (!this.pets.get(conv)) return;
+    const err = this.canPost(conv);
+    if (err) return this.toast(err, 'error');
+    const wait = this.petWait(conv, act.a);
+    if (wait) return this.toast(act.a === 'feed' ? `Your pet just ate. Try again in ${wait}s.` : `Give it a moment (${wait}s).`);
+    const e = await this.publish(await this.makeEvent(conv, 'pet-act', act as unknown as Record<string, unknown>));
+    emitPet(e);
   }
 
   // --------------------------------------------------------- spotlight

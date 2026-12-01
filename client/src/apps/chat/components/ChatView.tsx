@@ -8,6 +8,7 @@ import {
   Lock,
   LockOpen,
   Palette,
+  PawPrint,
   X,
   ArrowLeft,
   BellOff,
@@ -42,6 +43,8 @@ import { MeterInline } from './Meter';
 import { HugOverlay, KnockOverlay, SlapOverlay } from './Effects';
 import { BackgroundDialog, ForwardDialog, HereNow, LockSetupDialog, MuteDialog, SpotlightBar, SpotlightDialog, UnlockDialog, UnlockForm, mutedUntilText } from './ChatExtras';
 import type { MessageActions } from './Message';
+import { AdoptPetDialog, PetDock, usePetView } from './Pet';
+import { setPetView } from '../lib/pet';
 import { openCall, useCall } from './VoiceCall';
 import type { Gesture } from '../lib/types';
 import { PromiseBar } from './Promise';
@@ -72,11 +75,12 @@ export function ChatView({
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const [dialog, setDialog] = useState<'mute' | 'background' | 'lock-setup' | 'unlock-remove' | null>(null);
+  const [dialog, setDialog] = useState<'mute' | 'background' | 'lock-setup' | 'unlock-remove' | 'pet' | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [forwardIds, setForwardIds] = useState<string[] | null>(null);
   const [spotlightFor, setSpotlightFor] = useState<StoredEvent | null>(null);
   const locked = e.isLocked(conv.id);
+  const petView = usePetView(conv.id);
 
   const events = e.eventsOf(conv.id);
   const title = e.convTitle(conv);
@@ -221,6 +225,9 @@ export function ChatView({
     }
   } else if (self) {
     subtitle = 'Only on this device · never sent anywhere';
+  } else if (conv.peerId && e.hereIn(conv.id).length && !locked) {
+    // "In this chat" (shown next to it) already says they're online.
+    subtitle = '';
   } else if (conv.peerId) {
     const st = e.peerStatus(conv.peerId);
     const route = e.routeOf(conv.peerId);
@@ -333,7 +340,7 @@ export function ChatView({
           </MoodBadge>
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-semibold">{title}</span>
-            <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[12.5px] text-muted">
               <span className="truncate">{subtitle}</span>
               {!typing.length && !self && !locked && <HereNow conv={conv.id} isGroup={isGroup} />}
               {/* Phones: the like/dislike counts sit under the name instead of the capsule. */}
@@ -370,6 +377,12 @@ export function ChatView({
             { label: isGroup ? 'Group info' : 'Contact info', icon: Info, onSelect: onInfo },
             { label: 'Send a virtual hug', icon: Heart, hidden: !twoPerson || !canPost || !!openPromise, onSelect: () => sendGesture('hug') },
             { label: 'Send a virtual slap', icon: Hand, hidden: !twoPerson || !canPost || !!openPromise, onSelect: () => sendGesture('slap') },
+            {
+              label: !e.petOf(conv.id) ? 'Shared pet' : 'Show pet',
+              icon: PawPrint,
+              hidden: !twoPerson || !canPost || locked || (!!e.petOf(conv.id) && petView === 'shown'),
+              onSelect: () => (e.petOf(conv.id) ? setPetView(conv.id, 'shown') : setDialog('pet')),
+            },
             { label: 'Knock knock', icon: DoorOpen, hidden: !twoPerson || !canPost || !!openPromise || locked, onSelect: () => sendGesture('knock') },
             { label: 'Select messages', icon: CheckSquare, hidden: locked || !events.length, onSelect: () => setSelected(new Set()) },
             { label: 'Chat background', icon: Palette, hidden: locked, onSelect: () => setDialog('background') },
@@ -538,6 +551,8 @@ export function ChatView({
         />
       )}
 
+      {twoPerson && canPost && !locked && !selected && <PetDock conv={conv.id} peerName={title} />}
+
       {locked ? null : selected ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2.5 sm:px-4">
           <button type="button" onClick={() => setSelected(null)} className="rounded-md p-2 text-muted hover:bg-surface hover:text-ink" aria-label="Cancel selection">
@@ -590,6 +605,7 @@ export function ChatView({
         </div>
       )}
 
+      {dialog === 'pet' && <AdoptPetDialog conv={conv.id} peerName={title} onClose={() => setDialog(null)} />}
       {dialog === 'mute' && <MuteDialog conv={conv.id} onClose={() => setDialog(null)} />}
       {dialog === 'background' && <BackgroundDialog conv={conv.id} onClose={() => setDialog(null)} />}
       {dialog === 'lock-setup' && (

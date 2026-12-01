@@ -289,6 +289,7 @@ During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the d
 
 - The admin console (Controls → Festive decorations) can pick a festival, follow the calendar (Automatic, the default) or switch them off for everyone.
 - Each person can turn them off in Settings → Appearance → Festive decorations.
+- Every profile picture gets one of six looks per festival (ring colours, ring motion, ornament and its motion), picked at random when the app loads and not saved, so pictures look different from each other and change after a reload. Each one starts its motion at a different moment.
 - Onam and Diwali move each year: their dates are in `client/src/site/season.ts` (2025–2030). Check them each year, or set the festival from the admin console.
 
 ## Chat tools
@@ -307,3 +308,15 @@ During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the d
 ## Colour themes
 
 Settings → Appearance → Colour theme: Normal (default), Lavender, Mint, Coffee or Midnight. Each one recolours surfaces, text, lines and the accent, in both light and dark mode. Saved on the device and applied before the page paints.
+
+## Shared pet
+
+In a direct chat with a contact, **Chat options → Shared pet** lets either person pick a little pixel pet (cat, dog, rabbit, panda, fox, penguin, dinosaur, hamster or bird) that both share. It lives in a small strip above the message box (60 px on phones, 68 px on larger screens).
+
+- **Feed** (milk, fish, meat, carrot, apple, seeds, cookies): the food appears, the pet walks to it, chews, and looks happy; each pet has favourite foods that earn extra hearts. A shared hunger bar empties over about 10 hours. Each person can feed once a minute.
+- **Feelings** (❤️ 😊 😢 😡 🥰 😴 😲 🤗): the pet acts it out (hearts, a jump, a tear, an angry shake, a yawn and sleep, a hug squeeze). A small label shows who did it. Each person can send one every 4 seconds. The latest feeling sets its resting face for 10 minutes.
+- **Play**: a random spin, jump, roll or wiggle. **Tap the pet** for a little reaction just for you.
+- **Together**: when both of you send love within a minute, a shared-love dance with lots of hearts; when both of you feed it within 10 minutes, a happy dance. If both of you interacted in the last hour it shows affection now and then.
+- **Change pet** switches it for both of you. **Minimise** and **Hide** are only for you; bring it back with **Show pet** in the chat menu.
+
+The choice of pet is a signed `pet` event (latest wins, never expires); feeding, feelings and play are signed `pet-act` events that expire with messages after 3 days. Both travel like messages, so someone who was offline sees the latest state when they come back, and an action plays live on both screens when it's under a minute old. All the art is 16 × 16 pixel sprites drawn in code; there are no image files.

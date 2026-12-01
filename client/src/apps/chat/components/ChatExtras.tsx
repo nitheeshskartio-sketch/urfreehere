@@ -452,7 +452,7 @@ export function HereNow({ conv, isGroup }: { conv: ConvId; isGroup: boolean }) {
   if (!here.length) return null;
   const names = here.map((u) => e.nameOf(u).split(' ')[0]);
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-success" title={isGroup ? `${names.join(', ')} ${here.length === 1 ? 'has' : 'have'} this chat open` : 'Has this chat open right now'}>
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-success" title={isGroup ? `${names.join(', ')} ${here.length === 1 ? 'has' : 'have'} this chat open` : 'Has this chat open right now'}>
       <span className="relative flex size-2">
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:animate-none" />
         <span className="relative inline-flex size-2 rounded-full bg-success" />

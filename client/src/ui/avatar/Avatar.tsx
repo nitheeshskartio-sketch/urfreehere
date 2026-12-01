@@ -2,6 +2,18 @@ import { Users } from 'lucide-react';
 import { AvatarArt, initials, initialsColor } from './avatars';
 import type { AvatarRef } from './avatars';
 
+/**
+ * Festive decorations differ from picture to picture: each person gets one of
+ * six looks (ring, ornament and motion; see .season-av[data-sv] in index.css),
+ * picked at random once per page load. Not saved: a reload picks again.
+ */
+const looks = new Map<string, { look: number; delay: number }>();
+function festiveLook(key: string) {
+  let l = looks.get(key);
+  if (!l) looks.set(key, (l = { look: Math.floor(Math.random() * 6), delay: Math.round(Math.random() * 60) / 10 }));
+  return l;
+}
+
 /** Profile or group picture: uploaded image, illustration, generated pattern, or initials. */
 export function Avatar({
   avatar,
@@ -56,7 +68,8 @@ export function Avatar({
   return (
     <span
       className={`relative inline-block shrink-0 ${size >= 28 ? 'season-av' : ''} ${className}`}
-      style={{ ...style, ['--av' as string]: `${size}px` }}
+      style={{ ...style, ['--av' as string]: `${size}px`, ...(size >= 28 ? { ['--sd' as string]: `-${festiveLook(seed ?? name).delay}s` } : {}) }}
+      data-sv={size >= 28 ? festiveLook(seed ?? name).look : undefined}
     >
       <span className="block size-full overflow-hidden rounded-full bg-surface">{inner}</span>
       {online !== undefined && (

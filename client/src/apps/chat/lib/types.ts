@@ -69,7 +69,7 @@ export interface Conversation {
  * voice: a voice call started in this chat (body: the call's room code).
  * hug / slap / knock: full-screen gestures. spotlight: a message shown at the top of the chat for a while. meter: like/dislike totals. promise / promise-reply: a promise request and its Yes / No / cancel answer.
  */
-export type EventKind = 'text' | 'image' | 'file' | 'location' | 'gif' | 'op' | 'react' | 'delete' | 'mood' | 'skip' | 'hug' | 'slap' | 'promise' | 'promise-reply' | 'meter' | 'voice' | 'edit' | 'knock' | 'spotlight';
+export type EventKind = 'text' | 'image' | 'file' | 'location' | 'gif' | 'op' | 'react' | 'delete' | 'mood' | 'skip' | 'hug' | 'slap' | 'promise' | 'promise-reply' | 'meter' | 'voice' | 'edit' | 'knock' | 'spotlight' | 'pet' | 'pet-act';
 
 /** Full-screen gestures between two people. */
 export type Gesture = 'hug' | 'slap' | 'knock';
