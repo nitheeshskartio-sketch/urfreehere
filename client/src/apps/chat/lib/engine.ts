@@ -3116,7 +3116,18 @@ export class ChatEngine {
     return this.groupOp(groupId, patch.image === undefined ? { op: 'update', ...patch } : { op: 'update', ...patch });
   }
 
+  /** Am I the only one left in this group? */
+  isLastMember(groupId: string) {
+    const g = this.groups.get(groupId);
+    return !!g && g.members.size === 1 && g.members.has(this.me);
+  }
+
+  /**
+   * Leave a group. Anyone can leave (admin passes to the longest-standing
+   * member); the last person to leave deletes it, and its invite links stop working.
+   */
   async leaveGroup(groupId: string) {
+    if (this.isLastMember(groupId) && !this.groups.get(groupId)?.deleted) return this.deleteGroup(groupId);
     await this.groupOp(groupId, { op: 'leave' });
     this.announceGroups();
   }

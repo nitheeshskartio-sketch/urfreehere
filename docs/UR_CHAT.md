@@ -324,3 +324,7 @@ The choice of pet is a signed `pet` event (latest wins, never expires); feeding,
 ## Group picture
 
 Group admins can change the group picture by tapping it in **Group info** (it has a camera badge) or with **Chat options → Change group picture**: upload a photo, pick an illustration, a random pattern, or remove it. Everyone in the group sees it, with a "changed the group picture" line in the chat. Only admins can change it, because every member's app checks group changes. Illustrations and patterns are now accepted as group pictures too (before, only uploaded photos were kept).
+
+## Leaving a group
+
+Anyone can leave a group, admins included; when the last admin leaves, the longest-standing member becomes admin. The last person to leave gets a warning ("You're the last one… Leaving deletes the group"), and leaving deletes the group: its invite links stop working and it shows "This group was deleted" (with **Remove from chat list**). If the last two people leave at the same moment (for example both offline), the group also counts as deleted once everyone is gone.

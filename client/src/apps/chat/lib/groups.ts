@@ -197,6 +197,11 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<Gr
           const next = [...st.members.values()].sort((a, c) => a.joinedAt - c.joinedAt)[0];
           if (next) next.role = 'admin';
         }
+        // The last person left: the group is gone.
+        if (st.members.size === 0 && !st.deleted) {
+          st.deleted = true;
+          st.deletedAt = e.ts;
+        }
         break;
       }
       case 'update': {

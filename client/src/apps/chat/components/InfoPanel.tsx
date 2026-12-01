@@ -230,7 +230,9 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
       <Section title="Actions">
         <div className="space-y-2">
           {member && !g.deleted && (
-            <Button variant="danger" className="w-full" onClick={() => window.confirm(`Leave "${g.name}"?`) && void run(e.leaveGroup(g.groupId))}>
+            <Button variant="danger" className="w-full" onClick={() =>
+                window.confirm(e.isLastMember(g.groupId) ? `You're the last one in "${g.name}". Leaving deletes the group.` : `Leave "${g.name}"?`) && void run(e.leaveGroup(g.groupId))
+              }>
               <LogOut />
               Leave group
             </Button>

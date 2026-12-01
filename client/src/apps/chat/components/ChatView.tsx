@@ -223,7 +223,7 @@ export function ChatView({
     if (conv.joining) subtitle = 'Waiting to be added';
     else if (group?.valid) {
       const names = [...group.members.keys()].map((u) => (u === e.me ? 'You' : e.nameOf(u).split(' ')[0]));
-      subtitle = `${group.members.size} participants · ${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''}`;
+      subtitle = `${group.members.size} participant${group.members.size === 1 ? '' : 's'} · ${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''}`;
     }
   } else if (self) {
     subtitle = 'Only on this device · never sent anywhere';
