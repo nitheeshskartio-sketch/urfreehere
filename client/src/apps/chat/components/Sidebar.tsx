@@ -303,6 +303,9 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
   const online = conv.type === 'dm' && !self ? e.peerStatus(conv.peerId!) !== 'offline' : undefined;
   const unread = conv.unread > 0 && !conv.muted;
   const lockedChat = e.hasLock(conv.id);
+  const g = conv.type === 'group' ? e.group(conv) : undefined;
+  /** A group I'm still in: Leave group is its only way out. */
+  const activeGroup = !!g?.members.has(e.me) && !g.deleted;
   const [muting, setMuting] = useState(false);
 
   let preview: React.ReactNode = '';
@@ -374,16 +377,26 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
                 onSelect: () => e.updateConv(conv.id, { archived: !conv.archived }),
               },
               {
+                label: 'Leave group',
+                icon: LogOut,
+                danger: true,
+                hidden: !activeGroup,
+                onSelect: () =>
+                  window.confirm(e.isLastMember(conv.groupId!) ? `You're the last one in "${title}". Leaving deletes the group.` : `Leave "${title}"?`) &&
+                  void e.leaveGroup(conv.groupId!).catch((err: Error) => e.toast(err.message, 'error')),
+              },
+              {
                 label: 'Delete chat history',
                 icon: Eraser,
                 danger: true,
+                hidden: activeGroup,
                 onSelect: () => window.confirm(`Delete all messages in "${title}" from this device?`) && void e.clearHistory(conv.id),
               },
               {
                 label: 'Delete chat',
                 icon: Trash2,
                 danger: true,
-                hidden: self,
+                hidden: self || activeGroup,
                 onSelect: () => window.confirm(deleteChatPrompt(e, conv, title)) && void e.deleteChat(conv.id),
               },
             ]}

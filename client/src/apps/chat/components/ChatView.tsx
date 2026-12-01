@@ -93,6 +93,8 @@ export function ChatView({
   const contact = conv.peerId ? e.contacts.get(conv.peerId) : undefined;
   const canPost = isGroup ? !!group?.members.has(e.me) && !group.deleted && !conv.joining : contact?.state !== 'blocked';
   const twoPerson = !isGroup && !self && !!conv.peerId && contact?.state === 'contact';
+  /** A group I'm still in (not left, not deleted). */
+  const activeGroup = isGroup && !!group?.members.has(e.me) && !group?.deleted;
 
   // Voice calls: in direct chats with contacts and in groups I'm part of.
   const canCall = canPost && !self && (isGroup ? !!group?.valid : contact?.state === 'contact');
@@ -420,13 +422,15 @@ export function ChatView({
               label: 'Delete chat history',
               icon: Eraser,
               danger: true,
+              // In a group you're in, the only way out is Leave group.
+              hidden: activeGroup,
               onSelect: () => window.confirm('Delete all messages in this chat from this device?') && void e.clearHistory(conv.id),
             },
             {
               label: 'Delete chat',
               icon: Trash2,
               danger: true,
-              hidden: self,
+              hidden: self || activeGroup,
               onSelect: () => window.confirm(deleteChatPrompt(e, conv, title)) && void e.deleteChat(conv.id).then(onBack),
             },
           ]}
