@@ -146,7 +146,7 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
   return (
     <>
       <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
-        {admin && !g.deleted ? (
+        {member && !g.deleted ? (
           <button type="button" onClick={() => setPicture(true)} className="group/pic relative rounded-full" aria-label="Change group picture" title="Change group picture">
             <Avatar avatar={g.image} name={g.name} seed={g.groupId} size={96} group />
             <span className="absolute bottom-0 right-0 grid size-8 place-items-center rounded-full border-2 border-panel bg-accent text-white shadow-card transition-transform group-hover/pic:scale-110">
@@ -162,16 +162,19 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
         </p>
         {g.description && <p className="mt-3 whitespace-pre-wrap text-sm text-ink-soft">{g.description}</p>}
         {g.deleted && <p className="mt-3 rounded-md bg-danger-soft px-3 py-1.5 text-[13px] text-danger">This group was deleted.</p>}
-        {admin && !g.deleted && (
+        {member && !g.deleted && (
           <div className="mt-4 flex gap-2">
+            {/* Any member can edit the name, description and picture. */}
             <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
               <Pencil />
               Edit
             </Button>
-            <Button variant="secondary" size="sm" onClick={onInvite}>
-              <UserPlus />
-              Invite
-            </Button>
+            {admin && (
+              <Button variant="secondary" size="sm" onClick={onInvite}>
+                <UserPlus />
+                Invite
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -255,7 +258,7 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
   );
 }
 
-/** Just the group picture: upload a photo, pick an illustration or a pattern, or remove it. Admins only. */
+/** Just the group picture: upload a photo, pick an illustration or a pattern, or remove it. Any member can. */
 export function GroupPictureDialog({ groupId, onClose }: { groupId: string; onClose: () => void }) {
   const e = useEngine();
   const g = e.groups.get(groupId);

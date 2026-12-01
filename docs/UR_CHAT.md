@@ -88,7 +88,7 @@ Every message is a signed **event**:
 ## Groups (small-group mesh)
 
 - **Limit:** 16 participants (`MAX_GROUP_MEMBERS`). Every member connects directly to every other online member. This keeps the design P2P without an SFU, at the cost of O(n²) connections, which is fine at this size.
-- **Membership** is an append-only log of signed `op` events (`create`, `add`, `join`, `remove`, `leave`, `update`, `role`, `revoke`, `delete`). `deriveGroup()` replays them in order and applies each one only if it was allowed at that point. Examples: only admins can add, remove, rename or delete; the creator can't be removed; the oldest member is promoted if the last admin leaves.
+- **Membership** is an append-only log of signed `op` events (`create`, `add`, `join`, `remove`, `leave`, `update`, `role`, `revoke`, `delete`). `deriveGroup()` replays them in order and applies each one only if it was allowed at that point. Examples: only admins can add or remove people (any member can change the name, description and picture); the creator can't be removed; the oldest member is promoted if the last admin leaves.
 - **Former members:** their old messages stay valid, but nothing they send afterwards is accepted. Members stop syncing with them.
 - **Events from not-yet-known authors** (an op arriving out of order) are held and retried after the next op.
 
@@ -323,7 +323,7 @@ The choice of pet is a signed `pet` event (latest wins, never expires); feeding,
 
 ## Group picture
 
-Group admins can change the group picture by tapping it in **Group info** (it has a camera badge) or with **Chat options → Change group picture**: upload a photo, pick an illustration, a random pattern, or remove it. Everyone in the group sees it, with a "changed the group picture" line in the chat. Only admins can change it, because every member's app checks group changes. Illustrations and patterns are now accepted as group pictures too (before, only uploaded photos were kept).
+Any member can change the group picture by tapping it in **Group info** (it has a camera badge) or with **Chat options → Change group picture**, and can change the group name and description with **Edit** in Group info: upload a photo, pick an illustration, a random pattern, or remove it. Everyone in the group sees it, with a "changed the group picture" line in the chat. Members on an older version of the app see the change once they reload. Illustrations and patterns are now accepted as group pictures too (before, only uploaded photos were kept).
 
 ## Leaving a group
 

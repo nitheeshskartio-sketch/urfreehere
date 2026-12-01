@@ -63,7 +63,7 @@ export interface GroupState {
  *   join    { invite: SignedInvite, pub }                     author is the joiner; invite signed by an admin
  *   remove  { userId }                                        admin only, not the creator
  *   leave   {}                                                author leaves
- *   update  { name?, description?, image? }                   admin only
+ *   update  { name?, description?, image? }                   any member
  *   role    { userId, role }                                  admin only
  *   revoke  { token }                                         admin only: invite no longer accepted
  *   delete  {}                                                admin only: group closed for everyone
@@ -205,11 +205,14 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<Gr
         break;
       }
       case 'update': {
-        if (!isAdmin) break;
-        const name = str(b.name, 80);
-        const description = str(b.description, 500);
-        if (name !== null && name.trim()) st.name = name;
-        if (description !== null) st.description = description;
+        // Any member can change the name, description and picture.
+        if (!actor) break;
+        {
+          const name = str(b.name, 80);
+          const description = str(b.description, 500);
+          if (name !== null && name.trim()) st.name = name;
+          if (description !== null) st.description = description;
+        }
         if (b.image === null) st.image = null;
         else if (groupImage(b.image)) st.image = groupImage(b.image);
         break;
