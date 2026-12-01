@@ -329,7 +329,6 @@ export function ChatView({
               size={36}
               group={isGroup}
               online={!isGroup && !self && conv.peerId ? e.peerStatus(conv.peerId) !== 'offline' : undefined}
-              ring={!isGroup && !self ? e.ringFor(conv.peerId) : null}
             />
           </MoodBadge>
           <span className="min-w-0">

@@ -218,9 +218,9 @@ html[data-season='diwali'] {
     radial-gradient(circle, rgb(255 140 0 / 0.35) 0 4px, transparent 5px) 0 50% / 22px 7px repeat-x;
 }
 
-/* Profile pictures: a festive ring (not when the like/dislike ring is showing)
+/* Profile pictures: a festive ring
    and a small ornament on the top-left, away from the online dot and emoji badge. */
-html[data-season] .season-av:not(.has-ring)::before {
+html[data-season] .season-av::before {
   content: '';
   position: absolute;
   inset: -3px;
@@ -351,16 +351,16 @@ html[data-season='diwali'] {
 }
 
 /* Rings turn slowly (each festival at its own pace). */
-html[data-season] .season-av:not(.has-ring)::before {
+html[data-season] .season-av::before {
   animation: season-spin 16s linear infinite;
 }
-html[data-season='newyear'] .season-av:not(.has-ring)::before {
+html[data-season='newyear'] .season-av::before {
   animation: season-spin 7s linear infinite, season-shine 2.4s ease-in-out infinite alternate;
 }
-html[data-season='onam'] .season-av:not(.has-ring)::before {
+html[data-season='onam'] .season-av::before {
   animation: season-spin 24s linear infinite reverse;
 }
-html[data-season='diwali'] .season-av:not(.has-ring)::before {
+html[data-season='diwali'] .season-av::before {
   animation: season-spin 12s linear infinite, season-shine 1.8s ease-in-out infinite alternate;
 }
 

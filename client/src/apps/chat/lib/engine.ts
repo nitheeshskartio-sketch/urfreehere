@@ -2609,12 +2609,6 @@ export class ChatEngine {
     this.notify();
   }
 
-  /** Meter drawn around someone's picture: the likes and dislikes they gave me (null when none, or for me). */
-  ringFor(userId: UserId | undefined): Meter | null {
-    if (!userId || userId === this.me || !this.convs.has(dmId(this.me, userId))) return null;
-    const m = this.meterOf(userId, userId);
-    return m.likes || m.dislikes ? m : null;
-  }
 
   /** One more like or dislike for this person. Taps in quick succession go out as one update. */
   bumpMeter(peer: UserId, which: 'like' | 'dislike') {

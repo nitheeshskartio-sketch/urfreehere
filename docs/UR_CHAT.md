@@ -183,7 +183,7 @@ Picking an emoji plays a full-screen "blast" for you. The other person sees it o
 
 ## Like meter
 
-Right under a contact's name in their profile there's a like meter: a 👍 and a 👎 button with your counts and a bar between them. Tap either as many times as you want; the other person sees your totals on your profile, and the line below shows what they gave you. The chat header shows, after their name, the likes and dislikes they gave you, and every picture of that contact gets a ring that works as the same meter: green for the share of likes they gave you, red for dislikes (no ring until they've tapped at least once). Quick taps are bundled: the device publishes one signed `meter` event with the new running totals (`{ likes, dislikes }`) about 0.7 s after the last tap, not one per tap. Totals only grow, so the highest values from each person count.
+Right under a contact's name in their profile there's a like meter: a 👍 and a 👎 button with your counts and a bar between them. Tap either as many times as you want; the other person sees your totals on your profile, and the line below shows what they gave you. The chat header shows, after their name, the likes and dislikes they gave you. Profile pictures don't show a like/dislike ring. Quick taps are bundled: the device publishes one signed `meter` event with the new running totals (`{ likes, dislikes }`) about 0.7 s after the last tap, not one per tap. Totals only grow, so the highest values from each person count.
 
 The admin can **Clear likes & dislikes** for a person. The server stores a reset time on their account (`meterResetAt`, part of the public profile) and tells online devices right away (`meter:reset` to the person and everyone watching them); others learn it from the profile on their next directory refresh. Devices then count only what was given after that time: each running total minus the total as of the reset. Nothing is deleted from anyone's device, and what the person gave others is not affected.
 
@@ -285,7 +285,7 @@ The automated end-to-end run used headless Chrome with separate browser profiles
 
 ## Festive decorations
 
-During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), profile pictures get a festive ring and a small ornament, and the top bar gets a thin festive line and a greeting. Nothing else changes. The like/dislike ring takes priority over the festive ring.
+During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), profile pictures get a festive ring and a small ornament, and the top bar gets a thin festive line and a greeting. Nothing else changes.
 
 - The admin console (Controls → Festive decorations) can pick a festival, follow the calendar (Automatic, the default) or switch them off for everyone.
 - Each person can turn them off in Settings → Appearance → Festive decorations.
