@@ -21,16 +21,23 @@ export function Modal({
   onBack?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Escape always calls the latest onClose (parents often pass a new function each render).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
     window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // Focus the first field once, when the dialog opens. (Doing it again on later
+  // renders pulled the cursor back while someone was typing in another field.)
+  useEffect(() => {
     // A field marked data-autofocus wins; otherwise the first field or button.
     const first =
       ref.current?.querySelector<HTMLElement>('[data-autofocus]') ??
       ref.current?.querySelector<HTMLElement>('input:not([type=file]):not([type=hidden]), textarea, button:not([data-close])');
     first?.focus();
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <div
