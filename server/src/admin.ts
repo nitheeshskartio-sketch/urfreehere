@@ -315,7 +315,7 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     const b = (req.body ?? {}) as Partial<SiteSettings>;
     if (b.announcement && typeof b.announcement === 'object') b.announcement = { ...b.announcement, updatedAt: Date.now() };
     applySettings(b);
-    const names = { signupsOpen: 'new accounts', gifsEnabled: 'GIFs', micCreateEnabled: 'new voice calls' } as const;
+    const names = { signupsOpen: 'new accounts', gifsEnabled: 'GIFs', micCreateEnabled: 'new voice calls', messageExpiry: 'auto-delete after 3 days' } as const;
     let changed = false;
     for (const k of Object.keys(names) as (keyof typeof names)[]) {
       if (settings[k] !== before[k]) {

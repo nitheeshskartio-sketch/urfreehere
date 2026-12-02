@@ -45,6 +45,7 @@ interface Settings {
   signupsOpen: boolean;
   gifsEnabled: boolean;
   micCreateEnabled: boolean;
+  messageExpiry?: boolean;
   season?: SeasonSetting;
   announcement: { text: string; tone: 'info' | 'warning' | 'success'; updatedAt: number } | null;
 }
@@ -341,7 +342,7 @@ function OverviewSection({ onGo }: { onGo: (s: Section) => void }) {
   if (!data) return <ErrorBox error={error} onRetry={() => void reload()} />;
   const a = data.accounts;
   const s = data.settings;
-  const off = [!s.signupsOpen && 'sign-ups', !s.gifsEnabled && 'GIFs', !s.micCreateEnabled && 'new voice calls'].filter(Boolean);
+  const off = [!s.signupsOpen && 'sign-ups', !s.gifsEnabled && 'GIFs', !s.micCreateEnabled && 'new voice calls', s.messageExpiry === false && 'auto-delete'].filter(Boolean);
   return (
     <>
       <Heading
@@ -842,7 +843,7 @@ function ControlsSection({ notify }: { notify: Notify }) {
   if (loading && !data) return <Loading />;
   if (!data) return <ErrorBox error={error} onRetry={() => void reload()} />;
   const s = data.settings;
-  const toggle = (key: 'signupsOpen' | 'gifsEnabled' | 'micCreateEnabled', label: string) => (v: boolean) => void save({ [key]: v }, `${label} ${v ? 'on' : 'off'}`);
+  const toggle = (key: 'signupsOpen' | 'gifsEnabled' | 'micCreateEnabled' | 'messageExpiry', label: string) => (v: boolean) => void save({ [key]: v }, `${label} ${v ? 'on' : 'off'}`);
   return (
     <>
       <Heading title="Controls" sub="Switch features on or off for everyone, right away. Saved across restarts when MongoDB is configured." />
@@ -851,6 +852,12 @@ function ControlsSection({ notify }: { notify: Notify }) {
           <Switch checked={s.signupsOpen} onChange={toggle('signupsOpen', 'Sign-ups')} label="New Humble accounts" description="When off, nobody can create a new account. People who already have one keep using Humble." />
           <Switch checked={s.gifsEnabled} onChange={toggle('gifsEnabled', 'GIFs')} label="GIFs and stickers" description="When off, the GIF and sticker tabs say they're switched off. GIFs already sent still show." />
           <Switch checked={s.micCreateEnabled} onChange={toggle('micCreateEnabled', 'New voice calls')} label="Starting voice calls" description="When off, nobody can start a new call in a chat. Calls already going on keep working." />
+          <Switch
+            checked={s.messageExpiry !== false}
+            onChange={toggle('messageExpiry', 'Auto-delete after 3 days')}
+            label="Auto-delete messages after 3 days"
+            description="When on, messages, photos and files are removed from every device 3 days after they're sent. When off, they're kept. Turning it back on removes everything older than 3 days. Messages already removed can't come back."
+          />
         </div>
       </Card>
       <Card className="mt-4">

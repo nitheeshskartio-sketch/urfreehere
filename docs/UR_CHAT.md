@@ -343,3 +343,7 @@ The version shows under the logo in the top bar (v1.1, v1.2, …). It's `APP_VER
 ## Deleted accounts in groups
 
 When an account has been missing from the account directory for 24 hours (deleted by the site admin, or removed for inactivity), each device deletes its chats with that person and also leaves them out of every group: they're no longer listed, counted, @mentionable or shown in Read by. If they were the group's only admin, the longest-standing remaining member becomes admin. Each device keeps the list of deleted accounts (`goneUsers`) and applies it when it works out a group's members, so every device reaches the same result. People already deleted before this change are caught the same way on the next directory checks. If the same account ever comes back, it's back in its groups.
+
+## Auto-delete switch (admin)
+
+**Admin console → Controls → Auto-delete messages after 3 days** (on by default). When it's off, every app keeps its messages: nothing is removed after 3 days, and the "Messages disappear 3 days after they're sent" note is hidden. Apps read the setting (`messageExpiry` in `/api/site`) at start and every 30 minutes and remember the last value for offline starts. Turning it back on removes everything older than 3 days on the next check. Messages that already expired can't come back: their content was erased from every device.

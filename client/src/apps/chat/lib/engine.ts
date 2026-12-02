@@ -132,6 +132,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array) {
 
 /** Messages are removed from every device this long after they were sent. */
 export const MESSAGE_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000;
+const SITE_BASE: string = import.meta.env.VITE_SIGNALING_URL || '';
 
 /** Sorted, de-duplicated numbers as inclusive ranges: [1,2,3,7] -> [[1,3],[7,7]]. */
 function toRanges(nums: number[]): [number, number][] {
@@ -414,6 +415,8 @@ export class ChatEngine {
   /** conversation -> emoji each person set for it (latest wins) */
   private moods = new Map<ConvId, Map<UserId, { e: string | null; ts: number }>>();
   private missingSince = new Map<UserId, number>();
+  /** Messages are removed 3 days after they're sent. The site admin can switch it off (site setting `messageExpiry`). */
+  expiryOn = true;
   /** Accounts found deleted from the directory: left out of every group (see deriveGroup). */
   private goneUsers = new Set<UserId>();
   private byId = new Map<string, StoredEvent>();
@@ -589,6 +592,7 @@ export class ChatEngine {
       this.registered = (await db.get<boolean>('kv', 'accountConfirmed')) ?? false;
       for (const [k, v] of Object.entries((await db.get<Record<string, number>>('kv', 'missingSince')) ?? {})) this.missingSince.set(k, v);
       for (const id of (await db.get<UserId[]>('kv', 'goneUsers')) ?? []) this.goneUsers.add(id);
+      this.expiryOn = (await db.get<boolean>('kv', 'expiryOn')) ?? true;
       for (const c of await db.getAll<Contact>('contacts')) this.contacts.set(c.userId, c);
       for (const c of await db.getAll<Conversation>('convs')) this.convs.set(c.id, c);
       for (const [k, v] of Object.entries((await db.get<Record<string, Profile>>('kv', 'profiles')) ?? {})) this.profiles.set(k, v);
@@ -854,6 +858,9 @@ export class ChatEngine {
     this.listenersAttached = true;
     // Re-check contacts in the account directory (names, pictures, removed accounts).
     window.setInterval(() => void this.refreshDirectory(), 6 * 60 * 60 * 1000);
+    // Site switches that change how the app works (auto-delete after 3 days).
+    void this.refreshSiteSettings();
+    window.setInterval(() => void this.refreshSiteSettings(), 30 * 60 * 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.activeConv) this.markRead(this.activeConv);
       if (document.visibilityState === 'hidden') {
@@ -1442,7 +1449,7 @@ export class ChatEngine {
 
   /** Messages and what belongs to them; emoji, like totals and group membership never expire. */
   private isTooOld(e: StoredEvent) {
-    return !e.local.expired && e.kind !== 'op' && e.kind !== 'mood' && e.kind !== 'meter' && e.kind !== 'pet' && e.ts < Date.now() - MESSAGE_LIFETIME_MS;
+    return this.expiryOn && !e.local.expired && e.kind !== 'op' && e.kind !== 'mood' && e.kind !== 'meter' && e.kind !== 'pet' && e.ts < Date.now() - MESSAGE_LIFETIME_MS;
   }
 
   /** Removes a message's content (and its photo or file) but keeps its number for gap-free sync. */
@@ -1453,6 +1460,23 @@ export class ChatEngine {
     e.body = {};
     e.replyTo = null;
     this.queueWrite('events', e.id, e);
+  }
+
+  /** Follows the admin's "auto-delete after 3 days" switch. */
+  private async refreshSiteSettings() {
+    try {
+      const res = await fetch(`${SITE_BASE}/api/site`);
+      if (!res.ok) return;
+      const s = (await res.json()) as { messageExpiry?: boolean };
+      const on = s.messageExpiry !== false;
+      if (on === this.expiryOn) return;
+      this.expiryOn = on;
+      await db.put('kv', on, 'expiryOn');
+      if (on) this.expireOld();
+      this.notify();
+    } catch {
+      /* offline: keep the last known setting */
+    }
   }
 
   /** Expires everything older than 3 days. Runs at start and every few minutes. */

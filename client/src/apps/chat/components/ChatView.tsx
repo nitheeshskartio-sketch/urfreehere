@@ -683,7 +683,7 @@ function MessageList({
   selected: Set<string> | null;
 }) {
   const e = useEngine();
-  const out: React.ReactNode[] = hasOlder ? [] : [
+  const out: React.ReactNode[] = hasOlder || !e.expiryOn ? [] : [
     <p key="lifetime" className="mx-auto mb-2 mt-1 w-fit rounded-full bg-surface px-3 py-1 text-center text-[12px] text-muted">
       ⏳ Messages disappear 3 days after they're sent
     </p>,

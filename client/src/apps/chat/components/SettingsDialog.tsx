@@ -397,10 +397,16 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
               connections, which are always encrypted (DTLS). Each connection is checked against the other person's chat ID. When a direct path is blocked, the UR Free
               Here server passes them on without storing them; every message is still signed by its sender and checked on arrival.
             </p>
-            <p>
-              <span className="font-semibold text-ink">Messages disappear after 3 days.</span> Messages, photos and files are removed from every device 3 days after
-              they're sent. Emoji, like meters and group members stay.
-            </p>
+            {e.expiryOn ? (
+              <p>
+                <span className="font-semibold text-ink">Messages disappear after 3 days.</span> Messages, photos and files are removed from every device 3 days after
+                they're sent. Emoji, like meters and group members stay.
+              </p>
+            ) : (
+              <p>
+                <span className="font-semibold text-ink">Messages are kept.</span> Auto-delete after 3 days is switched off for now, so messages stay on your devices.
+              </p>
+            )}
             <p>
               <span className="font-semibold text-ink">What the server stores.</span> Your account: chat ID, public key, name, status, picture and when you were last
               active, and the IDs of your contacts and groups (so a new device can rebuild your chat list). Accounts are deleted automatically after 7 days without activity.
