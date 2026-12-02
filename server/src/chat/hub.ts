@@ -361,7 +361,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
       const ack = ackOf(ackFn);
       const s = authed(ack);
       if (!s) return;
-      const p = (payload ?? {}) as { to?: unknown; conv?: unknown; group?: unknown };
+      const p = (payload ?? {}) as { to?: unknown; conv?: unknown; group?: unknown; mention?: unknown };
       const to = p.to;
       const conv = typeof p.conv === 'string' ? p.conv : '';
       if (!isUserId(to) || to === s.userId) return ack({ ok: false, error: 'INVALID' });
@@ -372,7 +372,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
       // Online: their app is running and shows its own notification.
       if (sessions.has(to)) return ack({ ok: true, sent: 0, online: true });
       const groupName = group ? str(p.group, 80)?.trim() || 'a group' : null;
-      ack({ ok: true, sent: await push.notify(s.userId, to, conv, groupName) });
+      ack({ ok: true, sent: await push.notify(s.userId, to, conv, groupName, group && p.mention === true) });
     });
 
     /** "People on Humble": discoverable members to start a chat with (never suspended ones). */

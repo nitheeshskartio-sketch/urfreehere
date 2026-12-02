@@ -122,7 +122,7 @@ export class PushService {
    * "from wrote to you in conv". Returns how many devices were notified.
    * The caller only asks when the recipient isn't connected.
    */
-  async notify(from: string, to: string, conv: string, group: string | null): Promise<number> {
+  async notify(from: string, to: string, conv: string, group: string | null, mention = false): Promise<number> {
     await this.ready;
     if (!this.keys || from === to) return 0;
     if (!this.senderLimiter.take(from) || !this.pairLimiter.take(`${from}>${to}>${conv}`)) return 0;
@@ -131,7 +131,7 @@ export class PushService {
     const sender = (await this.store?.get(from).catch(() => null))?.name ?? 'Someone';
     const payload = JSON.stringify({
       title: group ? `${sender} in ${group}` : sender,
-      body: group ? 'New message in the group' : 'Sent you a message',
+      body: group ? (mention ? 'Mentioned you' : 'New message in the group') : 'Sent you a message',
       url: `/chat/c/${encodeURIComponent(conv)}`,
       tag: conv,
     });

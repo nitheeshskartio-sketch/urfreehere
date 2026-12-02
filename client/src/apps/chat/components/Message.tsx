@@ -1,5 +1,5 @@
-import { Ban, Check, CheckSquare, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Ban, Check, CheckCheck, CheckSquare, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
 import { VoiceCard } from './VoiceCall';
@@ -12,6 +12,7 @@ import { clockTime } from '../lib/time';
 import { REACTIONS, type FileBody, type GifBody, type LocationBody, type Reaction, type StoredEvent } from '../lib/types';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { Menu } from '../../../ui/Menu';
+import { Modal } from '../../../ui/Modal';
 import { Ticks } from './Ticks';
 
 export function Message({
@@ -55,6 +56,7 @@ export function Message({
   const viewOnce = (body as { viewOnce?: boolean }).viewOnce === true;
   const secret = (body as { secret?: boolean }).secret === true && !viewOnce;
   const [revealed, setRevealed] = useState(false);
+  const [readBy, setReadBy] = useState(false);
   const sticker = event.kind === 'gif' && !!(body as { sticker?: boolean }).sticker && !viewOnce;
   const media = (event.kind === 'image' || event.kind === 'location' || event.kind === 'gif') && !viewOnce;
   const fullTime = new Date(event.ts).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -83,6 +85,7 @@ export function Message({
     { label: 'Forward', icon: Forward, onSelect: () => actions?.onForward([event.id]), hidden: !actions || noForward },
     { label: 'Spotlight', icon: Sparkles, onSelect: () => actions?.onSpotlight(event), hidden: !actions?.canSpotlight || revoked || viewOnce || secret },
     { label: 'Select', icon: CheckSquare, onSelect: () => actions?.onSelect(event.id), hidden: !actions },
+    { label: 'Read by', icon: CheckCheck, onSelect: () => setReadBy(true), hidden: !mine || !event.conv.startsWith('g:') || revoked },
     {
       label: `Delete for everyone (${Math.ceil(windowLeft / 1000)}s)`,
       icon: Undo2,
@@ -94,6 +97,10 @@ export function Message({
   ];
 
   const stuck = mine && !revoked && e.isStuck(event);
+  // @mentions: coloured in the text; a message that mentions me is highlighted.
+  const mention = event.kind === 'text' ? e.mentionsOf(event) : null;
+  const mentionTags = mention ? [...mention.users.map((u) => `@${u === e.me ? (e.profile?.name ?? '') : e.nameOf(u)}`), ...(mention.everyone ? ['@everyone'] : [])].filter((t) => t.length > 1) : [];
+  const mentionsMe = !revoked && e.mentionsMe(event);
   const upload = mine && (event.kind === 'image' || event.kind === 'file') ? e.uploadOf(String(body.fileId)) : null;
 
   return (
@@ -133,7 +140,9 @@ export function Message({
           <div className="relative min-w-0" title={fullTime}>
             <div
               className={`min-w-0 ${
-                (bigEmoji || sticker) && !revoked ? '' : `rounded-md ${media && !revoked ? 'p-1' : 'chat-bubble px-3 py-2'} ${mine ? 'bg-bubble-own' : 'bg-panel shadow-card'}`
+                (bigEmoji || sticker) && !revoked
+                  ? ''
+                  : `rounded-md ${media && !revoked ? 'p-1' : 'chat-bubble px-3 py-2'} ${mine ? 'bg-bubble-own' : mentionsMe ? 'bg-accent-soft shadow-card ring-2 ring-accent/50' : 'bg-panel shadow-card'}`
               }`}
             >
               {event.replyTo && !revoked && (
@@ -170,7 +179,7 @@ export function Message({
                 ) : bigEmoji ? (
                   <p className="px-1.5 text-4xl leading-tight">{text}</p>
                 ) : (
-                  <LongText text={text} />
+                  <LongText text={text} tags={mentionTags} />
                 ))}
               {edited && !editing && !revoked && <span className="chat-meta mt-0.5 block text-right italic text-muted">edited</span>}
               {event.kind === 'image' && <ImageContent body={body as unknown as FileBody} onOpen={onOpenImage} />}
@@ -238,6 +247,10 @@ export function Message({
             />
           </div>
         </div>
+        {mentionsMe && (
+          <span className="chat-meta mt-0.5 px-1 font-semibold text-accent">@ Mentioned you</span>
+        )}
+        {readBy && <ReadByDialog event={event} onClose={() => setReadBy(false)} />}
         {upload && (
           <span className="chat-meta mt-1 flex items-center gap-2 px-1 text-muted">
             <LoaderCircle className="size-3.5 animate-spin" />
@@ -296,6 +309,47 @@ export function Message({
         )}
       </div>
     </div>
+  );
+}
+
+/** Group message info: who read it, who has it but hasn't read it, and who hasn't got it yet. */
+function ReadByDialog({ event, onClose }: { event: StoredEvent; onClose: () => void }) {
+  const e = useEngine();
+  const g = e.groups.get(event.conv.slice(2));
+  const others = [...(g?.members.keys() ?? [])].filter((u) => u !== e.me);
+  const read = others.filter((u) => event.local.receipts[u] === 'read');
+  const delivered = others.filter((u) => event.local.receipts[u] === 'delivered');
+  const waiting = others.filter((u) => !event.local.receipts[u]);
+  const section = (title: string, list: string[], icon: ReactNode, empty: string) => (
+    <div>
+      <p className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-soft">
+        {icon}
+        {title} · {list.length}
+      </p>
+      {list.length ? (
+        <ul className="space-y-1">
+          {list.map((u) => (
+            <li key={u} className="flex items-center gap-2.5 rounded-md px-1 py-1">
+              <Avatar avatar={e.profileOf(u)?.avatar} name={e.nameOf(u)} seed={u} size={28} />
+              <span className="truncate text-sm">{e.nameOf(u)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-1 text-[12.5px] text-muted">{empty}</p>
+      )}
+    </div>
+  );
+  return (
+    <Modal title="Read by" onClose={onClose}>
+      <div className="space-y-4 p-4 sm:p-5">
+        <p className="line-clamp-2 rounded-md border-l-[3px] border-accent bg-surface px-3 py-1.5 text-[13px] text-ink-soft [overflow-wrap:anywhere]">{e.describe(event)}</p>
+        {section('Read', read, <CheckCheck className="size-4 text-accent" />, 'Nobody yet.')}
+        {section('Delivered, not read', delivered, <CheckCheck className="size-4 text-muted" />, 'Nobody.')}
+        {section('Not delivered yet', waiting, <Check className="size-4 text-muted" />, 'Everyone has it.')}
+        <p className="text-[12px] text-muted">People who joined after this message aren't listed. Read receipts arrive when their app is open.</p>
+      </div>
+    </Modal>
   );
 }
 
@@ -612,8 +666,27 @@ function ViewOnceViewer({ snapshot, onClose }: { snapshot: ViewOnceSnapshot; onC
   );
 }
 
+/** Colours "@Name" and "@everyone" in a message. */
+function withMentions(nodes: ReactNode[], tags: string[]): ReactNode[] {
+  if (!tags.length) return nodes;
+  const re = new RegExp(`(${tags.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
+  return nodes.flatMap((n, i): ReactNode[] =>
+    typeof n !== 'string'
+      ? [n]
+      : n.split(re).map((part, j) =>
+          tags.includes(part) ? (
+            <span key={`${i}-${j}`} className="rounded bg-accent/10 px-0.5 font-semibold text-accent">
+              {part}
+            </span>
+          ) : (
+            part
+          ),
+        ),
+  );
+}
+
 /** Long messages are cut to 8 lines with "Show more" / "Show less". */
-function LongText({ text }: { text: string }) {
+function LongText({ text, tags = [] }: { text: string; tags?: string[] }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -630,7 +703,7 @@ function LongText({ text }: { text: string }) {
   return (
     <>
       <p ref={ref} className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-[8]'}`}>
-        {linkify(text)}
+        {withMentions(linkify(text), tags)}
       </p>
       {(clipped || open) && (
         <button type="button" onClick={() => setOpen((o) => !o)} className="chat-meta mt-1 font-semibold text-accent hover:underline">

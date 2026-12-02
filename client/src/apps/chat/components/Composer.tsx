@@ -1,5 +1,6 @@
-import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen } from 'lucide-react';
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen, Users } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, classify } from '../lib/media';
 import type { SendMode, StoredEvent } from '../lib/types';
@@ -70,21 +71,90 @@ export function Composer({
     if (replyTo) area.current?.focus();
   }, [replyTo]);
 
+  // Where to put the cursor after inserting text (set right after React updates the
+  // box, so fast typing straight after a pick doesn't land in the wrong place).
+  const placeCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const pos = placeCaret.current;
+    const el = area.current;
+    if (pos === null || !el) return;
+    placeCaret.current = null;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+  }, [text]);
+
   const update = (v: string) => {
     setText(v);
     drafts.current.set(convId, v);
     if (v.trim()) e.sendTyping(convId);
   };
 
+  // ---- @mentions (groups): typing "@" opens a list of members to pick from.
+  const isGroup = convId.startsWith('g:');
+  const [caret, setCaret] = useState(0);
+  const [picked, setPicked] = useState<Map<string, string>>(new Map()); // "@Name" -> user ID
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionClosedAt, setMentionClosedAt] = useState(-1);
+  const trackCaret = () => setCaret(area.current?.selectionStart ?? 0);
+  const mentionMatch = isGroup ? /(?:^|\s)@([^\s@]{0,24})$/.exec(text.slice(0, caret)) : null;
+  const mentionAt = mentionMatch ? caret - mentionMatch[1].length - 1 : -1;
+  const mentionQuery = mentionMatch?.[1].toLowerCase() ?? '';
+  const group = isGroup ? e.groups.get(convId.slice(2)) : undefined;
+  const mentionOptions: { id: string; label: string; everyone?: boolean }[] =
+    mentionMatch && mentionAt !== mentionClosedAt && group
+      ? [
+          ...('everyone'.startsWith(mentionQuery) ? [{ id: '*', label: 'everyone', everyone: true }] : []),
+          ...[...group.members.keys()]
+            .filter((u) => u !== e.me)
+            .map((u) => ({ id: u, label: e.nameOf(u) }))
+            .filter((o) => !mentionQuery || o.label.toLowerCase().split(/\s+/).some((w) => w.startsWith(mentionQuery)) || o.label.toLowerCase().includes(mentionQuery))
+            .sort((a, b) => a.label.localeCompare(b.label))
+            .slice(0, 8),
+        ]
+      : [];
+  const mentionOpen = mentionOptions.length > 0;
+  useEffect(() => setMentionIdx(0), [mentionQuery, mentionAt]);
+  const pickMention = (o: { id: string; label: string; everyone?: boolean }) => {
+    const insert = `@${o.label} `;
+    const next = text.slice(0, mentionAt) + insert + text.slice(caret);
+    update(next);
+    if (!o.everyone) setPicked((m) => new Map(m).set(`@${o.label}`, o.id));
+    const pos = mentionAt + insert.length;
+    setCaret(pos);
+    placeCaret.current = pos;
+  };
+
   const send = (as: SendMode = mode) => {
     if (!text.trim()) return;
-    void e.sendText(convId, text, replyTo?.id ?? null, as);
+    // Only the mentions still in the text count; @everyone can also be typed.
+    const users = [...picked].filter(([tag]) => text.includes(tag)).map(([, id]) => id);
+    const everyone = isGroup && /(^|\s)@everyone\b/i.test(text);
+    void e.sendText(convId, text, replyTo?.id ?? null, as, isGroup ? { users, everyone } : undefined);
+    setPicked(new Map());
     update('');
     onCancelReply();
     setEmojiOpen(false);
   };
 
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionOpen) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        const n = mentionOptions.length;
+        setMentionIdx((i) => (ev.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
+        return;
+      }
+      if ((ev.key === 'Enter' || ev.key === 'Tab') && !ev.nativeEvent.isComposing) {
+        ev.preventDefault();
+        pickMention(mentionOptions[Math.min(mentionIdx, mentionOptions.length - 1)]);
+        return;
+      }
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        setMentionClosedAt(mentionAt);
+        return;
+      }
+    }
     if (ev.key === 'Enter' && ev.shiftKey && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
       return send('secret');
@@ -138,10 +208,7 @@ export function Composer({
     const end = el?.selectionEnd ?? text.length;
     const next = text.slice(0, start) + emoji + text.slice(end);
     update(next);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(start + emoji.length, start + emoji.length);
-    });
+    placeCaret.current = start + emoji.length;
   };
 
   return (
@@ -183,6 +250,33 @@ export function Composer({
           </div>
         )}
 
+        {mentionOpen && (
+          <ul id="mention-list" role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-30 mb-1.5 max-h-72 w-[min(300px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel py-1 shadow-pop">
+            {mentionOptions.map((o, i) => (
+              <li key={o.id} role="option" aria-selected={i === mentionIdx}>
+                <button
+                  type="button"
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onClick={() => pickMention(o)}
+                  onMouseEnter={() => setMentionIdx(i)}
+                  className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm ${i === mentionIdx ? 'bg-accent-soft' : 'hover:bg-surface'}`}
+                >
+                  {o.everyone ? (
+                    <span className="grid size-7 place-items-center rounded-full bg-accent text-white">
+                      <Users className="size-4" />
+                    </span>
+                  ) : (
+                    <Avatar avatar={e.profileOf(o.id)?.avatar} name={o.label} seed={o.id} size={28} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{o.everyone ? '@everyone' : o.label}</span>
+                    {o.everyone && <span className="block text-[11.5px] text-muted">Notify everyone in this group</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {emojiOpen && (
           <ExpressionPicker
             onEmoji={insertEmoji}
@@ -197,8 +291,16 @@ export function Composer({
           <textarea
             ref={area}
             value={text}
-            onChange={(ev) => update(ev.target.value)}
+            onChange={(ev) => {
+              update(ev.target.value);
+              setCaret(ev.target.selectionStart ?? ev.target.value.length);
+            }}
             onKeyDown={onKey}
+            onKeyUp={(ev) => (ev.key.startsWith('Arrow') && !mentionOpen) || ev.key === 'Home' || ev.key === 'End' ? trackCaret() : undefined}
+            onClick={trackCaret}
+            onSelect={trackCaret}
+            aria-expanded={isGroup ? mentionOpen : undefined}
+            aria-controls={mentionOpen ? 'mention-list' : undefined}
             onPaste={onPaste}
             rows={1}
             maxLength={8000}

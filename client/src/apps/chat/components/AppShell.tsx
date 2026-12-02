@@ -9,6 +9,7 @@ import { ThemeToggle } from '../../../ui/ThemeToggle';
 import { InstallButton } from '../../../ui/InstallButton';
 import { CoffeeButton } from '../../../site/coffee/CoffeeButton';
 import { useEngine } from '../hooks';
+import { APP_VERSION } from '../../../version';
 import type { SeasonInfo } from '../../../site/season';
 
 /** Teams-style title bar: product name, search, theme switch and your profile. */
@@ -39,9 +40,18 @@ export function TopBar({ query, onQuery, onProfile, season }: { query: string; o
           }}
         />
       )}
-      <a href="/chat" onClick={onLogo} className="flex shrink-0 select-none items-center gap-2 rounded-md md:w-[56px] md:justify-center lg:w-auto" aria-label="Humble">
+      <a
+        href="/chat"
+        onClick={onLogo}
+        className="flex shrink-0 select-none items-center gap-2 rounded-md md:w-[56px] md:justify-center lg:w-auto"
+        aria-label={`Humble, version ${APP_VERSION}`}
+        title={`Humble v${APP_VERSION}`}
+      >
         <SiteMark className="size-6" />
-        <span className="text-[14px] font-semibold md:hidden lg:inline">Humble</span>
+        <span className="flex flex-col leading-none md:hidden lg:flex">
+          <span className="text-[14px] font-semibold">Humble</span>
+          <span className="mt-0.5 text-[10px] font-medium tabular-nums text-muted">v{APP_VERSION}</span>
+        </span>
       </a>
       {season && (
         <span className="season-greet hidden shrink-0 items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-[12px] font-medium text-ink-soft xl:inline-flex" title={season.greeting}>

@@ -311,8 +311,8 @@ export class ChatSignaling {
   }
 
   /** Someone whose app is closed got a message from me: ask the server to push "X sent you a message". */
-  pushNotify(to: UserId, conv: string, group: string | null) {
-    return this.request('push:notify', { to, conv, group }).catch(() => {});
+  pushNotify(to: UserId, conv: string, group: string | null, mention = false) {
+    return this.request('push:notify', { to, conv, group, ...(mention ? { mention: true } : {}) }).catch(() => {});
   }
 
   /** Members to suggest in "New chat" (discoverable, recently active, not in `exclude`). */

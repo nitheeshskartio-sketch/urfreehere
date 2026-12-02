@@ -318,6 +318,12 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
       </span>
     );
   else if (typing.length) preview = <span className="text-accent">typing…</span>;
+  else if (conv.mentioned && conv.unread > 0)
+    preview = (
+      <span className="font-semibold text-accent">
+        @ {last && last.author !== e.me ? `${e.nameOf(last.author).split(' ')[0]} mentioned you` : 'You were mentioned'}
+      </span>
+    );
   else if (last) {
     const mine = last.author === e.me && last.kind !== 'op';
     const who = conv.type === 'group' && last.kind !== 'op' && !mine ? `${e.nameOf(last.author).split(' ')[0]}: ` : mine ? 'You: ' : '';

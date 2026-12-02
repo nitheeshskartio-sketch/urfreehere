@@ -210,7 +210,11 @@ function validEvent(e: unknown): e is ChatEvent {
   const b = x.body as Record<string, unknown>;
   switch (x.kind) {
     case 'text':
-      return typeof b.text === 'string' && b.text.length > 0 && b.text.length <= MAX_TEXT;
+      if (typeof b.text !== 'string' || b.text.length === 0 || b.text.length > MAX_TEXT) return false;
+      // @mentions (groups): the people mentioned, and @everyone.
+      if (b.mentions !== undefined && (!Array.isArray(b.mentions) || b.mentions.length > 64 || !b.mentions.every((u) => typeof u === 'string' && u.length <= 64))) return false;
+      if (b.everyone !== undefined && b.everyone !== true) return false;
+      return true;
     case 'image':
     case 'file': {
       const cls = classify(String(b.name ?? ''));
@@ -1750,6 +1754,7 @@ export class ChatEngine {
     if (msg && next.hidden && e.ts > (next.clearedBefore ?? 0)) next.hidden = false;
     if (e.author !== this.me && msg && !(this.activeConv === e.conv && document.visibilityState === 'visible')) {
       next.unread += 1;
+      if (this.mentionsMe(e)) next.mentioned = true;
       if (next.archived && !next.muted) next.archived = false;
     }
     this.saveConv(next);
@@ -1914,7 +1919,7 @@ export class ChatEngine {
     if (!c) return;
     // Nothing is read while the tab is in the background; it happens when the user comes back.
     if (document.visibilityState !== 'visible') return;
-    if (c.unread) this.saveConv({ ...c, unread: 0 });
+    if (c.unread || c.mentioned) this.saveConv({ ...c, unread: 0, mentioned: false });
     const accepted = conv.startsWith('g:') || this.contacts.get(c.peerId!)?.state === 'contact';
     if (!accepted || document.visibilityState !== 'visible') return this.notify();
     for (const e of this.events.get(conv) ?? []) {
@@ -1983,7 +1988,7 @@ export class ChatEngine {
       else this.maybeConnect(p);
       // The server pushes only if their app isn't connected (it knows at once when an app closes;
       // a peer connection can still look open here for a few seconds).
-      if (isMessage(e)) this.pushFor(p, e.conv);
+      if (isMessage(e)) this.pushFor(p, e.conv, this.mentionsPeer(e, p));
     }
     if (pushed) this.markSent(stored);
     this.notify();
@@ -2004,14 +2009,20 @@ export class ChatEngine {
     return null;
   }
 
-  async sendText(conv: ConvId, text: string, replyTo: string | null = null, mode: SendMode = 'normal') {
+  async sendText(conv: ConvId, text: string, replyTo: string | null = null, mode: SendMode = 'normal', mention?: { users: UserId[]; everyone: boolean }) {
     const t = text.trim();
     if (!t) return;
     this.typingSent.delete(conv);
     const err = this.canPost(conv) ?? this.promiseLockText(conv);
     if (err) return this.toast(err, 'error');
+    // @mentions only in groups, and only of people who are in it.
+    const g = conv.startsWith('g:') ? this.groups.get(conv.slice(2)) : undefined;
+    const users = g && mention ? [...new Set(mention.users)].filter((u) => u !== this.me && g.members.has(u)).slice(0, 64) : [];
+    const extra: Record<string, unknown> = {};
+    if (users.length) extra.mentions = users;
+    if (g && mention?.everyone) extra.everyone = true;
     for (let i = 0; i < t.length; i += MAX_TEXT) {
-      await this.publish(await this.makeEvent(conv, 'text', withMode({ text: t.slice(i, i + MAX_TEXT) }, mode), i === 0 ? replyTo : null));
+      await this.publish(await this.makeEvent(conv, 'text', withMode({ text: t.slice(i, i + MAX_TEXT), ...(i === 0 ? extra : {}) }, mode), i === 0 ? replyTo : null));
     }
     this.acceptIfRequest(conv);
   }
@@ -2474,6 +2485,19 @@ export class ChatEngine {
   }
 
   // ------------------------------------------------- retry & forward
+
+  /** A group message that @mentions me (by name or with @everyone). */
+  mentionsMe(e: StoredEvent): boolean {
+    if (e.kind !== 'text' || e.author === this.me || !e.conv.startsWith('g:')) return false;
+    const b = e.body as Record<string, unknown>;
+    return b.everyone === true || (Array.isArray(b.mentions) && b.mentions.includes(this.me));
+  }
+
+  /** The people a message mentions (for highlighting), and whether it was @everyone. */
+  mentionsOf(e: StoredEvent): { users: UserId[]; everyone: boolean } {
+    const b = e.body as Record<string, unknown>;
+    return { users: Array.isArray(b.mentions) ? (b.mentions as UserId[]) : [], everyone: b.everyone === true };
+  }
 
   /** My message that hasn't reached anyone for a while. */
   isStuck(e: StoredEvent) {
@@ -2983,15 +3007,23 @@ export class ChatEngine {
   private pushTimers = new Map<string, number>();
 
   /** I sent them a message: if their app is closed, the server pushes a notification. */
-  private pushFor(peer: UserId, conv: ConvId) {
+  private pushMention = new Set<string>();
+  private mentionsPeer(e: ChatEvent, peer: UserId) {
+    const b = e.body as Record<string, unknown>;
+    return e.kind === 'text' && (b.everyone === true || (Array.isArray(b.mentions) && b.mentions.includes(peer)));
+  }
+
+  private pushFor(peer: UserId, conv: ConvId, mention = false) {
     const key = `${peer}|${conv}`;
+    if (mention) this.pushMention.add(key);
     if (this.pushTimers.has(key)) return; // one request for a burst of messages
     this.pushTimers.set(
       key,
       window.setTimeout(() => {
         this.pushTimers.delete(key);
         const c = this.convs.get(conv);
-        void this.signaling?.pushNotify(peer, conv, c?.type === 'group' ? this.convTitle(c) : null);
+        const mentioned = this.pushMention.delete(key);
+        void this.signaling?.pushNotify(peer, conv, c?.type === 'group' ? this.convTitle(c) : null, mentioned);
       }, 1500),
     );
   }

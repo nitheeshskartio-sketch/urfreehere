@@ -328,3 +328,14 @@ Any member can change the group picture by tapping it in **Group info** (it has 
 ## Leaving a group
 
 Anyone can leave a group, admins included (**Leave group** in the ⋮ menu or in Group info). There is no "Delete group" button: a group ends only when its last person leaves. When the last admin leaves, the longest-standing member becomes admin. The last person to leave gets a warning ("You're the last one… Leaving deletes the group"), and leaving deletes the group: its invite links stop working and it shows "This group was deleted" (with **Remove from chat list**). If the last two people leave at the same moment (for example both offline), the group also counts as deleted once everyone is gone.
+
+## Mentions and Read by (groups)
+
+- **@mentions**: type `@` in a group to get a list of its members (and **@everyone**); keep typing to search by name, then pick with a click, Enter or Tab (↑/↓ to move, Esc to close). The name goes into the message as "@Name". The message carries the IDs of the people mentioned (`mentions`) and `everyone: true` for @everyone; typing "@everyone" by hand counts too.
+- A message that mentions you is highlighted (accent bubble and "@ Mentioned you"), the @names are coloured, and until you open the group the chat list shows "@ Priya mentioned you".
+- Mentions notify you **even in a muted group**, as "Priya mentioned you in Friends"; with the app closed, the push says "Mentioned you".
+- **Read by**: on your own group messages, the message menu has **Read by**: who has read it, who has it but hasn't read it, and who hasn't received it yet.
+
+## Version
+
+The version shows under the logo in the top bar (v1.1, v1.2, …). It's `APP_VERSION` in `client/src/version.ts` and goes up by one with every release.

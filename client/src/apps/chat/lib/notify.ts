@@ -223,7 +223,9 @@ export function startNotifications(engine: ChatEngine): () => void {
 
   const unsubscribeIncoming = engine.onIncoming((e: StoredEvent) => {
     const conv = engine.convs.get(e.conv);
-    if (!conv || conv.muted) return;
+    // An @mention gets through even when the group is muted.
+    const mentioned = engine.mentionsMe(e);
+    if (!conv || (conv.muted && !mentioned)) return;
     const fresh = Date.now() - e.ts < FRESH_MS;
     const viewingIt = engine.activeConv === e.conv && !away();
     if (viewingIt || !fresh) return;
@@ -232,7 +234,7 @@ export function startNotifications(engine: ChatEngine): () => void {
     const group = e.conv.startsWith('g:') ? engine.convTitle(conv) : null;
     if (away()) {
       unseen = true;
-      alertText = group ? `${sender} in ${group}` : `${sender} sent a message`;
+      alertText = mentioned ? `${sender} mentioned you` : group ? `${sender} in ${group}` : `${sender} sent a message`;
     }
     // Let the engine count the unread message first.
     queueMicrotask(() => void render());
@@ -243,7 +245,7 @@ export function startNotifications(engine: ChatEngine): () => void {
       const avatar = engine.profileOf(e.author)?.avatar;
       const url = `/chat/c/${encodeURIComponent(e.conv)}`;
       void showNotification(
-        group ? `${sender} in ${group}` : sender,
+        mentioned ? `${sender} mentioned you in ${group}` : group ? `${sender} in ${group}` : sender,
         {
           body: engine.settings.notificationPreview && !engine.hasLock(e.conv) ? engine.describe(e).slice(0, 160) : 'New message',
           icon: avatar?.startsWith('data:image/') ? avatar : '/icons/bee-192.png',

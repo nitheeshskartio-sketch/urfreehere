@@ -59,6 +59,8 @@ export interface Conversation {
   mutedUntil?: number;
   /** Needs the chat-lock PIN (or fingerprint / face) to open. */
   locked?: boolean;
+  /** An unread message in this group @mentions me (cleared when read). */
+  mentioned?: boolean;
   /** Chat background picked for this conversation (this device only). */
   background?: string;
 }
