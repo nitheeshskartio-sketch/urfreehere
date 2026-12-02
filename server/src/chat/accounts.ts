@@ -15,6 +15,8 @@ export interface AccountDoc {
   name: string;
   status: string;
   avatar: string | null;
+  /** Birthday as "MM-DD" (no year), or null: shown to their contacts on the day. */
+  birthday?: string | null;
   createdAt: Date;
   updatedAt: Date;
   lastActiveAt: Date;
@@ -47,6 +49,7 @@ export interface PublicProfile {
   name: string;
   status: string;
   avatar: string | null;
+  birthday?: string;
   updatedAt: number;
   /** Likes and dislikes given to this person before this time don't count (admin reset). */
   meterResetAt?: number;
@@ -56,6 +59,15 @@ export interface ProfileInput {
   name: string;
   status: string;
   avatar: string | null;
+  birthday: string | null;
+}
+
+/** "MM-DD" with a real month and day (Feb 29 allowed). */
+export function parseBirthday(v: unknown): string | null {
+  if (typeof v !== 'string' || !/^\d{2}-\d{2}$/.test(v)) return null;
+  const [m, d] = v.split('-').map(Number);
+  const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+  return days && d >= 1 && d <= days ? v : null;
 }
 
 /** Validates a profile sent by a client. Returns null when it's not acceptable. */
@@ -68,7 +80,7 @@ export function parseProfile(v: unknown): ProfileInput | null {
   const a = p.avatar;
   const avatar =
     typeof a === 'string' && ((a.startsWith('data:image/') && a.length <= 60_000) || /^(ill|gen):[a-z0-9-]{1,40}$/i.test(a)) ? a : null;
-  return { name, status, avatar };
+  return { name, status, avatar, birthday: parseBirthday(p.birthday) };
 }
 
 export function toPublic(doc: AccountDoc): PublicProfile {
@@ -78,6 +90,7 @@ export function toPublic(doc: AccountDoc): PublicProfile {
     name: doc.name,
     status: doc.status,
     avatar: doc.avatar,
+    ...(doc.birthday ? { birthday: doc.birthday } : {}),
     updatedAt: doc.updatedAt.getTime(),
     ...(doc.meterResetAt ? { meterResetAt: doc.meterResetAt.getTime() } : {}),
   };

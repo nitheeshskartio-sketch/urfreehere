@@ -311,6 +311,16 @@ export class ChatSignaling {
   }
 
   /** Someone whose app is closed got a message from me: ask the server to push "X sent you a message". */
+  /** Link preview from the server (null when there's none). */
+  async linkPreview(url: string): Promise<Record<string, unknown> | null> {
+    if (!this.authed) return null;
+    try {
+      return (await this.request<{ preview: Record<string, unknown> | null }>('link:preview', { url })).preview ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   pushNotify(to: UserId, conv: string, group: string | null, mention = false) {
     return this.request('push:notify', { to, conv, group, ...(mention ? { mention: true } : {}) }).catch(() => {});
   }

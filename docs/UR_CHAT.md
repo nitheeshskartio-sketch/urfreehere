@@ -359,3 +359,35 @@ A poll is a signed `poll` message (`{ q, options, multi? }`, groups only); a vot
 Right-click a chat in the list for its actions (Pin, Mute…, Archive, Leave group or Delete…), and right-click a message for its actions with quick reactions on top (Reply, Edit, Copy, Forward, Spotlight, Select, Read by, Delete…). The menu opens at the pointer, stays on screen, and closes on click-away, Esc, scroll or resize; ↑/↓ move between items. These are the same actions as the ⋮ menus.
 
 The chat app never shows the browser's own right-click menu (so no "Inspect" there), and blocks the usual developer-tools shortcuts (F12, Ctrl/⌘+Shift+I/J/C, ⌘+⌥+I/J/C, Ctrl/⌘+U). This only deters casual inspection: the browser's own menu can still open developer tools, and no website can prevent that. Copy and paste with the keyboard work as usual.
+
+## Voice messages
+
+The mic in the message box (shown while the box is empty): **tap** to record, then **Send** or the bin to delete; or **hold** it and let go to send. Recordings stop at 5 minutes. They're sent like files (directly between devices) as `Voice message.webm` (Opus) or `.m4a` (AAC on Safari), marked `voice: true` with their `duration`. In the chat they show a play button, simple wave bars you can tap to jump, the time and a 1× / 1.5× / 2× speed button; only one plays at a time.
+
+## Search in a chat
+
+The search icon in the chat header (or ⋮ → Search in chat) searches this chat's messages, captions, file names and polls on this device: "3 of 12", ↑ / ↓ or Enter / Shift+Enter to move, newest first. Each match is jumped to (older messages load if needed) and the words are highlighted. Secret and view-once messages aren't searched.
+
+## Send later
+
+Right-click (or long-press) **Send** → **Send later…**: in 1 hour, tonight 9 pm, tomorrow 9 am, or any date and time. Scheduled messages wait on this device (`scheduled` in local storage) and are sent when due while Humble is open; if it's closed then, they go out as soon as it's opened. A "scheduled message" bar above the message box lists them with **Send now** and **Cancel**.
+
+## Reply privately
+
+On someone's message in a group, **Reply privately** opens your direct chat with them with that message quoted; the quote says which group it came from.
+
+## Member tags
+
+Group admins can give a member a short tag ("Organiser", "Treasurer"…; up to 24 characters) from the member's ⋮ in Group info. It's a signed `tag` group operation, shown next to the name in the member list, on their messages and in the @mention list.
+
+## Birthdays
+
+Settings → Profile → **Birthday** (day and month only). It travels with the profile (and the account directory, as `MM-DD`). On the day, chats with that person (and groups they're in) show "🎂 Today is Priya's birthday" with confetti once a day and a **Celebrate** button, and the chat list shows 🎂 by their name. Feb 29 birthdays are celebrated on Feb 28 in other years.
+
+## My stickers
+
+Stickers tab → **My stickers** → **+**: pick a photo, drag and zoom to frame it, choose Rounded or Round, then Save (or Save and send). Up to 30 are kept on this device. They're sent as a 256 × 256 image marked `sticker: true` and shown without a bubble.
+
+## Link previews (opt-in)
+
+Settings → Privacy & data → **Link previews** (off by default). When it's on and you type a link, the Humble server reads that page's title, description, site name and picture (`link:preview`), your app shrinks the picture to 300 px, and the preview goes with your message; you can remove it before sending. The people you send it to don't fetch anything. The server only fetches public http(s) pages on ports 80/443: private, loopback, link-local and cloud-metadata addresses are refused when connecting (so a domain can't point back inside), at most 3 redirects, 5 s and 512 KB per page and 400 KB per picture; results are cached for 30 minutes and each person can ask for 30 previews per minute.

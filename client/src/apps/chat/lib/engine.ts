@@ -12,7 +12,7 @@ import {
   type SignedInvite,
 } from './groups';
 import { createIdentity, identityFromCode, isPublicJwk, keyMatchesId, sign, signable, verify, type Identity } from './identity';
-import { AUTO_DOWNLOAD_LIMIT, MAX_FILE_SIZE, classify, imageInfo, isRealImage, mimeFor, sanitizeName, validateOutgoing, type FileClass } from './media';
+import { AUDIO_TYPES, AUTO_DOWNLOAD_LIMIT, MAX_FILE_SIZE, classify, extOf, imageInfo, isRealImage, mimeFor, sanitizeName, validateOutgoing, type FileClass } from './media';
 import { PeerSession, type ChatSession } from './peer';
 import { RelaySession } from './relay';
 import { ChatSignaling, lookupInvite, type AccountInfo, type AccountLinks, type AuthMode, type InviteLookup, type JoinRequest, type SignalData, type SignalingStatus } from './signaling';
@@ -40,6 +40,7 @@ import type {
   Gesture,
   Meter,
   Spotlight,
+  LinkPreview,
 } from './types';
 
 const MAX_SESSIONS = 40;
@@ -155,6 +156,43 @@ function stripEvent(e: StoredEvent): ChatEvent {
 }
 
 /** Plays the full-screen emoji animation (listened to by the chat app). */
+/** A "Send later" message waiting on this device. */
+export interface ScheduledMessage {
+  id: string;
+  conv: ConvId;
+  text: string;
+  at: number;
+  replyTo: string | null;
+  mention?: { users: UserId[]; everyone: boolean };
+}
+
+/** Shrinks a picture (data URL) to at most `max` pixels wide or tall, as JPEG. */
+function shrinkImage(dataUrl: string, max: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const ctx = c.getContext('2d');
+      if (!ctx) return reject(new Error('canvas'));
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => reject(new Error('image'));
+    img.src = dataUrl;
+  });
+}
+
+/** 75 → "1:15". */
+export function fmtSecs(n: number) {
+  const t = Math.max(0, Math.round(n));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
 export function emitBlast(emoji: string) {
   window.dispatchEvent(new CustomEvent('urchat:blast', { detail: emoji }));
 }
@@ -192,8 +230,29 @@ function sanitizeProfile(p: unknown): Profile | null {
     name,
     status: typeof o.status === 'string' ? o.status.slice(0, 140) : '',
     avatar,
+    birthday: validBirthday(o.birthday),
     updatedAt: Number.isFinite(o.updatedAt) ? Number(o.updatedAt) : 0,
   };
+}
+
+/** A link preview attached to a text message: limited sizes, http(s) link, small picture. */
+function validPreview(v: unknown): boolean {
+  const p = v as Record<string, unknown> | null;
+  if (!p || typeof p !== 'object') return false;
+  if (typeof p.url !== 'string' || p.url.length > 2000 || !/^https?:\/\//i.test(p.url)) return false;
+  if (typeof p.title !== 'string' || !p.title.trim() || p.title.length > 200) return false;
+  if (p.description !== undefined && (typeof p.description !== 'string' || p.description.length > 300)) return false;
+  if (p.site !== undefined && (typeof p.site !== 'string' || p.site.length > 80)) return false;
+  if (p.image !== undefined && (typeof p.image !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(p.image) || p.image.length > 60_000)) return false;
+  return true;
+}
+
+/** "MM-DD" with a real month and day, or null. */
+export function validBirthday(v: unknown): string | null {
+  if (typeof v !== 'string' || !/^\d{2}-\d{2}$/.test(v)) return null;
+  const [m, d] = v.split('-').map(Number);
+  const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+  return days && d >= 1 && d <= days ? v : null;
 }
 
 /** Structural validation for any event received from a peer. */
@@ -218,6 +277,7 @@ function validEvent(e: unknown): e is ChatEvent {
       // @mentions (groups): the people mentioned, and @everyone.
       if (b.mentions !== undefined && (!Array.isArray(b.mentions) || b.mentions.length > 64 || !b.mentions.every((u) => typeof u === 'string' && u.length <= 64))) return false;
       if (b.everyone !== undefined && b.everyone !== true) return false;
+      if (b.preview !== undefined && !validPreview(b.preview)) return false;
       return true;
     case 'image':
     case 'file': {
@@ -228,6 +288,9 @@ function validEvent(e: unknown): e is ChatEvent {
       if (typeof b.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(b.sha256)) return false;
       if (b.thumb !== undefined && (typeof b.thumb !== 'string' || !b.thumb.startsWith('data:image/') || b.thumb.length > 12_000)) return false;
       if (b.caption !== undefined && (typeof b.caption !== 'string' || b.caption.length > 1000)) return false;
+      // Voice message: an audio file with its length in seconds.
+      if (b.voice !== undefined && (b.voice !== true || x.kind !== 'file' || !(extOf(String(b.name)) in AUDIO_TYPES))) return false;
+      if (b.duration !== undefined && (typeof b.duration !== 'number' || b.duration < 0 || b.duration > 3600)) return false;
       return true;
     }
     case 'location':
@@ -437,6 +500,10 @@ export class ChatEngine {
   /** conversation -> emoji each person set for it (latest wins) */
   private moods = new Map<ConvId, Map<UserId, { e: string | null; ts: number }>>();
   private missingSince = new Map<UserId, number>();
+  /** Stickers I made from my photos (data URLs, this device only, newest first). */
+  myStickers: string[] = [];
+  /** "Send later" messages waiting on this device (sent when due while the app is open). */
+  scheduled: ScheduledMessage[] = [];
   /** Messages are removed 3 days after they're sent. The site admin can switch it off (site setting `messageExpiry`). */
   expiryOn = true;
   /** Accounts found deleted from the directory: left out of every group (see deriveGroup). */
@@ -615,6 +682,8 @@ export class ChatEngine {
       for (const [k, v] of Object.entries((await db.get<Record<string, number>>('kv', 'missingSince')) ?? {})) this.missingSince.set(k, v);
       for (const id of (await db.get<UserId[]>('kv', 'goneUsers')) ?? []) this.goneUsers.add(id);
       this.expiryOn = (await db.get<boolean>('kv', 'expiryOn')) ?? true;
+      this.scheduled = (await db.get<ScheduledMessage[]>('kv', 'scheduled')) ?? [];
+      this.myStickers = (await db.get<string[]>('kv', 'myStickers')) ?? [];
       for (const c of await db.getAll<Contact>('contacts')) this.contacts.set(c.userId, c);
       for (const c of await db.getAll<Conversation>('convs')) this.convs.set(c.id, c);
       for (const [k, v] of Object.entries((await db.get<Record<string, Profile>>('kv', 'profiles')) ?? {})) this.profiles.set(k, v);
@@ -880,6 +949,9 @@ export class ChatEngine {
     this.listenersAttached = true;
     // Re-check contacts in the account directory (names, pictures, removed accounts).
     window.setInterval(() => void this.refreshDirectory(), 6 * 60 * 60 * 1000);
+    // "Send later": check every 15 s for messages that are due.
+    window.setInterval(() => void this.sendDue(), 15_000);
+    window.setTimeout(() => void this.sendDue(), 3000);
     // Site switches that change how the app works (auto-delete after 3 days).
     void this.refreshSiteSettings();
     window.setInterval(() => void this.refreshSiteSettings(), 30 * 60 * 1000);
@@ -1123,9 +1195,9 @@ export class ChatEngine {
       case 'text':
         return this.textOf(e);
       case 'image':
-        return b.caption ? `Photo: ${b.caption}` : 'Photo';
+        return b.sticker === true ? 'Sticker' : b.caption ? `Photo: ${b.caption}` : 'Photo';
       case 'file':
-        return sanitizeName(b.name);
+        return b.voice === true ? `🎤 Voice message${typeof b.duration === 'number' ? ` (${fmtSecs(b.duration)})` : ''}` : sanitizeName(b.name);
       case 'location':
         return b.label ? `Location: ${b.label}` : 'Location';
       case 'gif':
@@ -1168,6 +1240,8 @@ export class ChatEngine {
         return b.name ? `${who} renamed the group to "${b.name}"` : b.image !== undefined ? `${who} changed the group picture` : `${who} updated the group description`;
       case 'role':
         return b.role === 'admin' ? `${who} made ${target} an admin` : `${who} removed ${target} as admin`;
+      case 'tag':
+        return typeof b.tag === 'string' && b.tag.trim() ? `${who} tagged ${target} as "${b.tag.trim().slice(0, 24)}"` : `${who} removed ${target}'s tag`;
       case 'revoke':
         return `${who} reset the invite link`;
       case 'delete':
@@ -1489,6 +1563,24 @@ export class ChatEngine {
     e.body = {};
     e.replyTo = null;
     this.queueWrite('events', e.id, e);
+  }
+
+  /** Link preview for a URL I'm typing (only when I turned previews on). The picture is made small here. */
+  async linkPreview(url: string): Promise<LinkPreview | null> {
+    if (!this.settings.linkPreviews) return null;
+    const raw = await this.signaling?.linkPreview(url);
+    if (!raw || typeof raw.title !== 'string') return null;
+    const p: LinkPreview = {
+      url: String(raw.url ?? url).slice(0, 2000),
+      title: raw.title.slice(0, 200),
+      ...(typeof raw.description === 'string' && raw.description ? { description: raw.description.slice(0, 300) } : {}),
+      ...(typeof raw.site === 'string' && raw.site ? { site: raw.site.slice(0, 80) } : {}),
+    };
+    if (typeof raw.image === 'string' && raw.image.startsWith('data:image/')) {
+      const small = await shrinkImage(raw.image, 300).catch(() => null);
+      if (small && small.length <= 60_000) p.image = small;
+    }
+    return validPreview(p) ? p : null;
   }
 
   /** Follows the admin's "auto-delete after 3 days" switch. */
@@ -2067,7 +2159,7 @@ export class ChatEngine {
     return null;
   }
 
-  async sendText(conv: ConvId, text: string, replyTo: string | null = null, mode: SendMode = 'normal', mention?: { users: UserId[]; everyone: boolean }) {
+  async sendText(conv: ConvId, text: string, replyTo: string | null = null, mode: SendMode = 'normal', mention?: { users: UserId[]; everyone: boolean }, preview?: LinkPreview | null) {
     const t = text.trim();
     if (!t) return;
     this.typingSent.delete(conv);
@@ -2079,6 +2171,8 @@ export class ChatEngine {
     const extra: Record<string, unknown> = {};
     if (users.length) extra.mentions = users;
     if (g && mention?.everyone) extra.everyone = true;
+    // A link preview goes only with a normal message, and only if the link is still in the text.
+    if (preview && mode === 'normal' && t.length <= MAX_TEXT && t.includes(preview.url.replace(/\/$/, '')) && validPreview(preview)) extra.preview = preview;
     for (let i = 0; i < t.length; i += MAX_TEXT) {
       await this.publish(await this.makeEvent(conv, 'text', withMode({ text: t.slice(i, i + MAX_TEXT), ...(i === 0 ? extra : {}) }, mode), i === 0 ? replyTo : null));
     }
@@ -2142,6 +2236,116 @@ export class ChatEngine {
       } catch {
         this.toast(`Couldn't prepare ${file.name}.`, 'error');
       }
+    }
+  }
+
+  // ---------------------------------------------------------- send later
+
+  scheduledIn(conv: ConvId) {
+    return this.scheduled.filter((m) => m.conv === conv).sort((a, b) => a.at - b.at);
+  }
+
+  async scheduleText(conv: ConvId, text: string, at: number, replyTo: string | null = null, mention?: { users: UserId[]; everyone: boolean }) {
+    const t = text.trim();
+    if (!t) return;
+    if (at <= Date.now() + 30_000) return this.toast('Pick a time at least a minute from now.', 'error');
+    this.scheduled.push({ id: randomId(), conv, text: t, at, replyTo, mention });
+    await db.put('kv', this.scheduled, 'scheduled');
+    this.notify();
+  }
+
+  async cancelScheduled(id: string) {
+    this.scheduled = this.scheduled.filter((m) => m.id !== id);
+    await db.put('kv', this.scheduled, 'scheduled');
+    this.notify();
+  }
+
+  async sendScheduledNow(id: string) {
+    const m = this.scheduled.find((x) => x.id === id);
+    if (!m) return;
+    await this.cancelScheduled(id);
+    await this.sendText(m.conv, m.text, m.replyTo, 'normal', m.mention);
+  }
+
+  private sendingDue = false;
+  private async sendDue() {
+    if (this.sendingDue || !this.identity || !this.scheduled.length) return;
+    this.sendingDue = true;
+    try {
+      const now = Date.now();
+      for (const m of [...this.scheduled].sort((a, b) => a.at - b.at)) {
+        if (m.at > now) break;
+        if (!this.convs.has(m.conv) || this.canPost(m.conv)) {
+          // The chat is gone or can't take messages: drop it and say so.
+          await this.cancelScheduled(m.id);
+          this.toast("A scheduled message couldn't be sent: that chat can't take messages any more.", 'error');
+          continue;
+        }
+        await this.sendScheduledNow(m.id);
+      }
+    } finally {
+      this.sendingDue = false;
+    }
+  }
+
+  // ---------------------------------------------------------- my stickers
+
+  async saveMySticker(dataUrl: string) {
+    if (!dataUrl.startsWith('data:image/')) return;
+    this.myStickers = [dataUrl, ...this.myStickers.filter((s) => s !== dataUrl)].slice(0, 30);
+    await db.put('kv', this.myStickers, 'myStickers');
+    this.notify();
+  }
+
+  async removeMySticker(dataUrl: string) {
+    this.myStickers = this.myStickers.filter((s) => s !== dataUrl);
+    await db.put('kv', this.myStickers, 'myStickers');
+    this.notify();
+  }
+
+  /** Sends one of my stickers: a small image shown without a bubble. */
+  async sendMySticker(conv: ConvId, dataUrl: string, replyTo: string | null = null) {
+    const err = this.canPost(conv) ?? this.promiseLockText(conv);
+    if (err) return this.toast(err, 'error');
+    try {
+      // Decoded by hand: the page's security policy doesn't allow fetching data: URLs.
+      const [head, b64] = dataUrl.split(',');
+      const type = /^data:([^;]+)/.exec(head)?.[1] ?? 'image/png';
+      const blob = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type });
+      const ext = blob.type === 'image/webp' ? 'webp' : 'png';
+      const name = `sticker.${ext}`;
+      const fileId = randomId();
+      const sha256 = await sha256Hex(await blob.arrayBuffer());
+      const stored = new Blob([blob], { type: mimeFor(name) });
+      await db.put('files', { fileId, blob: stored });
+      this.haveFiles.add(fileId);
+      this.transfers.set(fileId, { status: 'done' });
+      const body = { fileId, name, size: blob.size, type: mimeFor(name), sha256, width: 256, height: 256, sticker: true };
+      await this.publish(await this.makeEvent(conv, 'image', body, replyTo));
+      this.acceptIfRequest(conv);
+    } catch {
+      this.toast("Couldn't send the sticker.", 'error');
+    }
+  }
+
+  /** Sends a recorded voice message (an audio file marked as voice). */
+  async sendVoice(conv: ConvId, blob: Blob, ext: 'webm' | 'm4a' | 'ogg', seconds: number, replyTo: string | null = null) {
+    const err = this.canPost(conv) ?? this.promiseLockText(conv);
+    if (err) return this.toast(err, 'error');
+    if (!blob.size || blob.size > MAX_FILE_SIZE) return this.toast("That recording couldn't be sent.", 'error');
+    try {
+      const fileId = randomId();
+      const name = `Voice message.${ext}`;
+      const sha256 = await sha256Hex(await blob.arrayBuffer());
+      const stored = new Blob([blob], { type: mimeFor(name) });
+      await db.put('files', { fileId, blob: stored });
+      this.haveFiles.add(fileId);
+      this.transfers.set(fileId, { status: 'done' });
+      const body = { fileId, name, size: blob.size, type: mimeFor(name), sha256, voice: true, duration: Math.round(seconds * 10) / 10 };
+      await this.publish(await this.makeEvent(conv, 'file', body, replyTo));
+      this.acceptIfRequest(conv);
+    } catch {
+      this.toast("Couldn't send the voice message.", 'error');
     }
   }
 
@@ -2328,6 +2532,17 @@ export class ChatEngine {
     };
     this.saveConv(conv);
     return conv;
+  }
+
+  /** "Reply privately": the direct chat to open, and the group message to quote there. */
+  pendingReply: { conv: ConvId; id: string } | null = null;
+
+  /** Opens my direct chat with the author of a group message, quoting it. Returns the chat to open. */
+  replyPrivately(e: StoredEvent): ConvId | null {
+    if (!e.conv.startsWith('g:') || e.author === this.me || e.local.revoked) return null;
+    const dm = this.startDirectChat(e.author);
+    if (dm) this.pendingReply = { conv: dm, id: e.id };
+    return dm;
   }
 
   startDirectChat(peer: UserId): ConvId | null {
@@ -3263,6 +3478,28 @@ export class ChatEngine {
 
   setRole(groupId: string, userId: UserId, role: 'admin' | 'member') {
     return this.groupOp(groupId, { op: 'role', userId, role });
+  }
+
+  /** Admins: give a member a label (empty removes it). */
+  setMemberTag(groupId: string, userId: UserId, tag: string) {
+    return this.groupOp(groupId, { op: 'tag', userId, tag: tag.trim().slice(0, 24) });
+  }
+
+  /** Is it this person's birthday today (on this device's calendar)? */
+  isBirthday(userId: UserId): boolean {
+    const b = this.profileOf(userId)?.birthday;
+    if (!b) return false;
+    const now = new Date();
+    const today = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    // Feb 29 birthdays are celebrated on Feb 28 in other years.
+    const leap = new Date(now.getFullYear(), 1, 29).getMonth() === 1;
+    return b === today || (b === '02-29' && !leap && today === '02-28');
+  }
+
+  /** A member's tag in a group, if any. */
+  tagOf(conv: ConvId, userId: UserId): string | undefined {
+    if (!conv.startsWith('g:')) return undefined;
+    return this.groups.get(conv.slice(2))?.members.get(userId)?.tag;
   }
 
   updateGroup(groupId: string, patch: { name?: string; description?: string; image?: string | null }) {

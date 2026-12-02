@@ -31,6 +31,8 @@ export interface GroupMember {
   pub: PublicJwk;
   role: 'admin' | 'member';
   joinedAt: number;
+  /** A label admins give a member, like "Organiser" (empty: none). */
+  tag?: string;
 }
 
 export interface FormerMember {
@@ -64,11 +66,12 @@ export interface GroupState {
  *   remove  { userId }                                        admin only, not the creator
  *   leave   {}                                                author leaves
  *   update  { name?, description?, image? }                   any member
+ *   tag     { userId, tag }                               admin only: a label like "Organiser" ("" removes it)
  *   role    { userId, role }                                  admin only
  *   revoke  { token }                                         admin only: invite no longer accepted
  *   delete  {}                                                admin only: group closed for everyone
  */
-export type GroupOp = 'create' | 'add' | 'join' | 'remove' | 'leave' | 'update' | 'role' | 'revoke' | 'delete';
+export type GroupOp = 'create' | 'add' | 'join' | 'remove' | 'leave' | 'update' | 'role' | 'tag' | 'revoke' | 'delete';
 
 export function emptyGroup(groupId: string): GroupState {
   return {
@@ -240,6 +243,15 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[], gone: Reado
         if (!isAdmin || !target || (b.role !== 'admin' && b.role !== 'member')) break;
         if (target.userId === st.createdBy && b.role === 'member') break;
         target.role = b.role;
+        break;
+      }
+      case 'tag': {
+        // Admins label a member ("Organiser", "Treasurer"); an empty tag removes it.
+        const target = st.members.get(b.userId as string);
+        if (!isAdmin || !target || typeof b.tag !== 'string') break;
+        const tag = b.tag.trim().slice(0, 24);
+        if (tag) target.tag = tag;
+        else delete target.tag;
         break;
       }
       case 'revoke':

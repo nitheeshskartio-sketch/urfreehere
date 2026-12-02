@@ -256,19 +256,62 @@ function ChatLockSettings() {
   );
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Birthday: day and month only (no year). Contacts get 🎂 and confetti on the day. */
+function BirthdayField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [m, d] = value ? value.split('-').map(Number) : [0, 0];
+  const set = (month: number, day: number) => {
+    if (!month) return onChange('');
+    const dd = Math.min(day || 1, DAYS_IN[month - 1]);
+    onChange(`${String(month).padStart(2, '0')}-${String(dd).padStart(2, '0')}`);
+  };
+  const select = 'h-10 rounded-md border border-line bg-panel px-2 text-sm focus:border-accent focus:outline-none';
+  return (
+    <Field label="Birthday (optional)">
+      <div className="flex flex-wrap items-center gap-2">
+        <select className={select} value={d || ''} onChange={(ev) => set(m || 1, Number(ev.target.value))} aria-label="Birthday day" disabled={!m}>
+          {!m && <option value="">Day</option>}
+          {Array.from({ length: m ? DAYS_IN[m - 1] : 31 }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+        <select className={select} value={m || ''} onChange={(ev) => set(Number(ev.target.value), d)} aria-label="Birthday month">
+          <option value="">Month</option>
+          {MONTHS.map((name, i) => (
+            <option key={name} value={i + 1}>
+              {name}
+            </option>
+          ))}
+        </select>
+        {value && (
+          <button type="button" onClick={() => onChange('')} className="text-[13px] font-medium text-muted hover:text-ink">
+            Remove
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[12px] text-muted">Only the day and month. Your contacts see 🎂 in their chats with you on the day.</p>
+    </Field>
+  );
+}
+
 export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; onSignOut: () => void }) {
   const e = useEngine();
   const p = e.profile!;
   const [name, setName] = useState(p.name);
   const [status, setStatus] = useState(p.status);
   const [avatar, setAvatar] = useState<AvatarRef>(p.avatar);
+  const [birthday, setBirthday] = useState<string>(p.birthday ?? '');
   const [tab, setTab] = useState<'profile' | 'appearance' | 'notifications' | 'id' | 'login' | 'privacy'>('profile');
-  const dirty = name !== p.name || status !== p.status || avatar !== p.avatar;
+  const dirty = name !== p.name || status !== p.status || avatar !== p.avatar || birthday !== (p.birthday ?? '');
   const blocked = [...e.contacts.values()].filter((c) => c.state === 'blocked');
 
   const save = async () => {
     if (!name.trim()) return;
-    await e.updateProfile({ name, status, avatar });
+    await e.updateProfile({ name, status, avatar, birthday: birthday || null });
     e.toast('Profile updated', 'success');
   };
 
@@ -311,6 +354,7 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
           <Field label="Status">
             <input className={inputClass} value={status} onChange={(ev) => setStatus(ev.target.value)} maxLength={140} placeholder="Optional" />
           </Field>
+          <BirthdayField value={birthday} onChange={setBirthday} />
           <div className="flex justify-end">
             <Button onClick={save} disabled={!dirty || !name.trim()}>
               Save profile
@@ -377,6 +421,12 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
       {tab === 'privacy' && (
         <div className="space-y-5 p-4 text-sm sm:p-5">
           <ChatLockSettings />
+          <Toggle
+            checked={!!e.settings.linkPreviews}
+            onChange={(v) => void e.updateSettings({ linkPreviews: v })}
+            label="Link previews"
+            hint="When you type a link, the Humble server reads that page's title and picture and attaches a preview to your message. The server sees the links you preview; the people you send them to don't fetch anything."
+          />
           <Toggle
             checked={e.settings.idleLock}
             onChange={(v) => void e.updateSettings({ idleLock: v })}

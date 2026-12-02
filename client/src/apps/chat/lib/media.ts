@@ -27,6 +27,14 @@ export const DOCUMENT_TYPES: Record<string, string> = {
   zip: 'application/zip',
 };
 
+/** Voice messages (recorded in the app; Safari records MP4/AAC). */
+export const AUDIO_TYPES: Record<string, string> = {
+  webm: 'audio/webm',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+};
+
 export const MAX_IMAGE_SIZE = 25 * 1024 * 1024;
 export const MAX_FILE_SIZE = 100 * 1024 * 1024;
 /** Received files up to this size download automatically. */
@@ -46,14 +54,14 @@ export type FileClass = 'image' | 'document';
 export function classify(name: string): FileClass | null {
   const ext = extOf(name);
   if (ext in IMAGE_TYPES) return 'image';
-  if (ext in DOCUMENT_TYPES) return 'document';
+  if (ext in DOCUMENT_TYPES || ext in AUDIO_TYPES) return 'document';
   return null;
 }
 
 /** MIME type we trust, derived from the extension (never from the sender). */
 export function mimeFor(name: string): string {
   const ext = extOf(name);
-  return IMAGE_TYPES[ext] ?? DOCUMENT_TYPES[ext] ?? 'application/octet-stream';
+  return IMAGE_TYPES[ext] ?? DOCUMENT_TYPES[ext] ?? AUDIO_TYPES[ext] ?? 'application/octet-stream';
 }
 
 export function validateOutgoing(file: File, as: FileClass): string | null {

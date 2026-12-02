@@ -2,6 +2,7 @@ import { CircleAlert, LoaderCircle, RotateCcw, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EMOJI, recentEmoji, rememberEmoji, searchEmoji } from '../lib/emoji';
 import { GifLoadError, gifErrorText, loadGifs, type GifItem } from '../lib/giphy';
+import { MyStickersRow } from './MyStickers';
 
 type Tab = 'emoji' | 'gifs' | 'stickers';
 
@@ -13,20 +14,26 @@ type Tab = 'emoji' | 'gifs' | 'stickers';
 export function ExpressionPicker({
   onEmoji,
   onGif,
+  onMySticker,
   onClose,
 }: {
   onEmoji: (emoji: string) => void;
   onGif: (gif: GifItem, sticker: boolean) => void;
+  /** One of my own stickers (made from a photo). */
+  onMySticker?: (dataUrl: string) => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('emoji');
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Escape closes the picker, unless a window opened from it is in front (it closes that first).
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]') && onClose();
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (!ref.current?.contains(t) && !t.closest('[data-expression-toggle]')) onClose();
+      // Clicks inside a window opened from the picker (like the sticker maker) don't close it.
+      const inOtherDialog = !!t.closest('[role="dialog"]') && !ref.current?.contains(t);
+      if (!ref.current?.contains(t) && !t.closest('[data-expression-toggle]') && !inOtherDialog) onClose();
     };
     window.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
@@ -67,6 +74,7 @@ export function ExpressionPicker({
           <X className="size-4" />
         </button>
       </div>
+      {tab === 'stickers' && onMySticker && <MyStickersRow onSend={onMySticker} />}
       {tab === 'emoji' ? <EmojiGrid onPick={onEmoji} /> : <GifGrid key={tab} kind={tab} onPick={(g) => onGif(g, tab === 'stickers')} />}
     </div>
   );

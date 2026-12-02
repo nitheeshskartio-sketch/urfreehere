@@ -1,4 +1,4 @@
-import { Ban, Camera, Copy, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { Ban, Camera, Copy, Tag, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
@@ -73,6 +73,12 @@ function ContactInfo({ conv }: { conv: Conversation }) {
         <Avatar avatar={p?.avatar} name={e.nameOf(id)} seed={id} size={96} />
         <h3 className="mt-3 text-lg font-semibold">{e.nameOf(id)}</h3>
         {p?.status && <p className="mt-1 text-sm text-muted">{p.status}</p>}
+        {p?.birthday && (
+          <p className="mt-1 text-[13px] text-muted">
+            🎂 {new Date(2000, Number(p.birthday.slice(0, 2)) - 1, Number(p.birthday.slice(3))).toLocaleDateString([], { day: 'numeric', month: 'long' })}
+            {e.isBirthday(id) ? ' · today!' : ''}
+          </p>
+        )}
         {contact?.state === 'contact' && <ProfileMeter peer={id} canTap={e.convs.has(conv.id)} />}
         <p className="mt-2 text-[13px] text-muted">{st === 'connected' ? 'Connected' : st === 'connecting' ? 'Connecting…' : st === 'online' ? 'Online' : st === 'unreachable' ? "Online · can't connect right now" : 'Offline'}</p>
       </div>
@@ -129,6 +135,7 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
   const g = e.group(conv);
   const [editing, setEditing] = useState(false);
   const [picture, setPicture] = useState(false);
+  const [tagging, setTagging] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   if (!g?.valid) {
     return (
@@ -201,24 +208,26 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
                     <span className="block truncate text-[12px] text-muted">{e.profileOf(m.userId)?.status || formatUserId(m.userId)}</span>
                   </span>
                 </button>
+                {m.tag && <span className="max-w-[110px] truncate rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium text-ink-soft" title={m.tag}>{m.tag}</span>}
                 {m.role === 'admin' && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent">Admin</span>}
-                {admin && m.userId !== e.me && !g.deleted && (
+                {admin && !g.deleted && (
                   <Menu
                     label={`Options for ${e.nameOf(m.userId)}`}
                     trigger={<EllipsisVertical className="size-4" />}
                     items={[
-                      { label: 'Message', icon: UserPlus, onSelect: () => onOpenChat(m.userId) },
+                      { label: 'Message', icon: UserPlus, hidden: m.userId === e.me, onSelect: () => onOpenChat(m.userId) },
+                      { label: m.tag ? 'Change tag…' : 'Add tag…', icon: Tag, onSelect: () => setTagging(m.userId) },
                       {
                         label: m.role === 'admin' ? 'Dismiss as admin' : 'Make admin',
                         icon: Crown,
-                        hidden: m.userId === g.createdBy,
+                        hidden: m.userId === g.createdBy || m.userId === e.me,
                         onSelect: () => void run(e.setRole(g.groupId, m.userId, m.role === 'admin' ? 'member' : 'admin')),
                       },
                       {
                         label: 'Remove from group',
                         icon: UserMinus,
                         danger: true,
-                        hidden: m.userId === g.createdBy,
+                        hidden: m.userId === g.createdBy || m.userId === e.me,
                         onSelect: () => window.confirm(`Remove ${e.nameOf(m.userId)} from the group?`) && void run(e.removeMember(g.groupId, m.userId)),
                       },
                     ]}
@@ -254,7 +263,74 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
       {editing && <EditGroup groupId={g.groupId} onClose={() => setEditing(false)} />}
       {adding && <AddMembers groupId={g.groupId} onClose={() => setAdding(false)} />}
       {picture && <GroupPictureDialog groupId={g.groupId} onClose={() => setPicture(false)} />}
+      {tagging && <TagDialog groupId={g.groupId} userId={tagging} onClose={() => setTagging(null)} />}
     </>
+  );
+}
+
+const TAG_IDEAS = ['Organiser', 'Treasurer', 'Planner', 'Photographer', 'Driver', 'Cook'];
+
+/** Admins give a member a short label, shown next to their name in this group. */
+function TagDialog({ groupId, userId, onClose }: { groupId: string; userId: string; onClose: () => void }) {
+  const e = useEngine();
+  const current = e.groups.get(groupId)?.members.get(userId)?.tag ?? '';
+  const [tag, setTag] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string) => {
+    setBusy(true);
+    try {
+      await e.setMemberTag(groupId, userId, value);
+      onClose();
+    } catch (err) {
+      e.toast((err as Error).message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={`Tag for ${userId === e.me ? 'you' : e.nameOf(userId)}`}
+      onClose={onClose}
+      footer={
+        <div className="flex justify-between gap-2">
+          {current ? (
+            <Button variant="ghost" onClick={() => void save('')} disabled={busy}>
+              Remove tag
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={() => void save(tag)} disabled={busy || !tag.trim() || tag.trim() === current}>
+              Save
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-3 p-4 sm:p-5">
+        <input
+          className={inputClass}
+          value={tag}
+          onChange={(ev) => setTag(ev.target.value)}
+          maxLength={24}
+          placeholder="e.g. Organiser"
+          aria-label="Tag"
+          data-autofocus=""
+          onKeyDown={(ev) => ev.key === 'Enter' && tag.trim() && void save(tag)}
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {TAG_IDEAS.map((t) => (
+            <button key={t} type="button" onClick={() => setTag(t)} className="rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-soft hover:border-accent/50">
+              {t}
+            </button>
+          ))}
+        </div>
+        <p className="text-[12px] text-muted">Everyone in the group sees it next to the name.</p>
+      </div>
+    </Modal>
   );
 }
 

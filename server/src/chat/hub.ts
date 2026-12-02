@@ -17,6 +17,7 @@ import { AccountStore, parseProfile, toPublic, type AccountLinks } from './accou
 import { InviteStore, type InvitePreview, type JoinRequest } from './invites.js';
 import { bannedIds, settings } from '../settings.js';
 import { PushService } from './push.js';
+import { fetchPreview, type LinkPreview } from './preview.js';
 
 /**
  * Humble signaling hub (Socket.IO namespace "/chat").
@@ -160,6 +161,9 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
   const scale = opts.production ? 1 : 20;
   const connectLimiter = new WindowLimiter(120 * scale, windowMs);
   const lookupLimiter = new WindowLimiter(120 * scale, windowMs);
+  // Link previews: per person, and a short cache so the same link isn't fetched again and again.
+  const previewLimiter = new WindowLimiter(30 * scale, windowMs);
+  const previewCache = new Map<string, { at: number; preview: LinkPreview | null }>();
   const joinLimiter = new WindowLimiter(20 * scale, windowMs);
   const inviteLimiter = new WindowLimiter(30 * scale, windowMs);
 
@@ -357,6 +361,27 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     });
 
     /** A message for someone whose app is closed: push "X sent you a message". */
+    /** Link preview for a URL the sender typed (only when they turned previews on). */
+    socket.on('link:preview', async (payload: unknown, ackFn: unknown) => {
+      const ack = ackOf(ackFn);
+      const s = authed(ack);
+      if (!s) return;
+      const url = (payload as { url?: unknown } | null)?.url;
+      if (typeof url !== 'string' || url.length > 2000 || !/^https?:\/\//i.test(url)) return ack({ ok: false, error: 'INVALID' });
+      const hit = previewCache.get(url);
+      if (hit && Date.now() - hit.at < 30 * 60_000) return ack({ ok: true, preview: hit.preview });
+      if (!previewLimiter.take(`u:${s.userId}`)) return ack({ ok: false, error: 'RATE_LIMITED' });
+      let preview: LinkPreview | null = null;
+      try {
+        preview = await fetchPreview(url);
+      } catch {
+        preview = null;
+      }
+      previewCache.set(url, { at: Date.now(), preview });
+      if (previewCache.size > 500) previewCache.delete(previewCache.keys().next().value as string);
+      ack({ ok: true, preview });
+    });
+
     socket.on('push:notify', async (payload: unknown, ackFn: unknown) => {
       const ack = ackOf(ackFn);
       const s = authed(ack);

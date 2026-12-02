@@ -1,6 +1,9 @@
 import {
   Archive,
   ArrowDown,
+  ChevronDown,
+  ChevronUp,
+  Search,
   Camera,
   CheckSquare,
   Copy,
@@ -47,6 +50,7 @@ import { BackgroundDialog, ForwardDialog, HereNow, LockSetupDialog, MuteDialog, 
 import type { MessageActions } from './Message';
 import { AdoptPetDialog, PetDock, usePetView } from './Pet';
 import { GroupPictureDialog } from './InfoPanel';
+import { ScheduledBar } from './SendLater';
 import { setPetView } from '../lib/pet';
 import { openCall, useCall } from './VoiceCall';
 import type { Gesture } from '../lib/types';
@@ -82,6 +86,8 @@ export function ChatView({
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [forwardIds, setForwardIds] = useState<string[] | null>(null);
   const [spotlightFor, setSpotlightFor] = useState<StoredEvent | null>(null);
+  const [search, setSearch] = useState<{ q: string; i: number } | null>(null);
+  useEffect(() => setSearch(null), [conv.id]);
   const locked = e.isLocked(conv.id);
   const petView = usePetView(conv.id);
 
@@ -147,6 +153,14 @@ export function ChatView({
     atBottom.current = true;
     return () => e.setActive(null);
   }, [conv.id, e]);
+  // "Reply privately" from a group: quote that message here.
+  useEffect(() => {
+    const p = e.pendingReply;
+    if (p?.conv !== conv.id) return;
+    e.pendingReply = null;
+    const target = e.event(p.id);
+    if (target) setReplyTo(target);
+  }, [conv.id, e]);
 
   // Mark as read while the chat is open.
   useEffect(() => {
@@ -195,7 +209,7 @@ export function ChatView({
     setShowJump(!near);
   };
 
-  const images = useMemo(() => events.filter((x) => x.kind === 'image' && !x.body.viewOnce && !x.body.secret && e.hasFile(String(x.body.fileId))).map((x) => String(x.body.fileId)), [events, e]);
+  const images = useMemo(() => events.filter((x) => x.kind === 'image' && !x.body.sticker && !x.body.viewOnce && !x.body.secret && e.hasFile(String(x.body.fileId))).map((x) => String(x.body.fileId)), [events, e]);
 
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const flash = (id: string) => {
@@ -256,6 +270,15 @@ export function ChatView({
   }
 
   const waiting = !isGroup && events.some((x) => x.author === e.me && e.deliveryOf(x) === 'waiting');
+
+  // Search in this chat: matches newest first; the current one is jumped to.
+  const term = search?.q.trim().toLowerCase() ?? '';
+  const matches = term.length >= 2 ? events.filter((x) => searchableText(e, x).toLowerCase().includes(term)).reverse() : [];
+  const hit = search && matches.length ? matches[Math.min(search.i, matches.length - 1)] : null;
+  useEffect(() => {
+    if (hit) jumpTo(hit.id);
+  }, [hit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = (d: 1 | -1) => setSearch((s) => (s && matches.length ? { ...s, i: (s.i + d + matches.length) % matches.length } : s));
 
   // Unsent messages turn into "Not sent · Retry" after a while: re-check now and then.
   const anyWaiting = events.some((x) => x.author === e.me && e.deliveryOf(x) === 'waiting');
@@ -372,6 +395,17 @@ export function ChatView({
             <UserPlus className="size-5" />
           </button>
         )}
+        {!locked && (
+          <button
+            type="button"
+            onClick={() => setSearch((s) => (s ? null : { q: '', i: 0 }))}
+            className={`hidden rounded-md p-2 hover:bg-surface hover:text-ink sm:block ${search ? 'text-accent' : 'text-muted'}`}
+            aria-label="Search in this chat"
+            title="Search in this chat"
+          >
+            <Search className="size-5" />
+          </button>
+        )}
         <button type="button" onClick={onInfo} className="hidden rounded-md p-2 text-muted hover:bg-surface hover:text-ink sm:block" aria-label={isGroup ? 'Group info' : 'Contact info'} title="Info">
           <Info className="size-5" />
         </button>
@@ -389,6 +423,7 @@ export function ChatView({
               onSelect: () => (e.petOf(conv.id) ? setPetView(conv.id, 'shown') : setDialog('pet')),
             },
             { label: 'Knock knock', icon: DoorOpen, hidden: !twoPerson || !canPost || !!openPromise || locked, onSelect: () => sendGesture('knock') },
+            { label: 'Search in chat', icon: Search, hidden: locked, onSelect: () => setSearch({ q: '', i: 0 }) },
             { label: 'Select messages', icon: CheckSquare, hidden: locked || !events.length, onSelect: () => setSelected(new Set()) },
             { label: 'Chat background', icon: Palette, hidden: locked, onSelect: () => setDialog('background') },
             { label: e.hasLock(conv.id) ? 'Remove chat lock' : 'Lock chat', icon: e.hasLock(conv.id) ? LockOpen : Lock, hidden: self, onSelect: lockToggle },
@@ -472,6 +507,38 @@ export function ChatView({
         </div>
       )}
 
+      {!locked && <BirthdayBanner conv={conv.id} people={isGroup ? [...(group?.members.keys() ?? [])] : conv.peerId && !self ? [conv.peerId] : []} />}
+      {search && !locked && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-2 sm:px-4">
+          <Search className="size-4 shrink-0 text-muted" />
+          <input
+            autoFocus
+            value={search.q}
+            onChange={(ev) => setSearch({ q: ev.target.value, i: 0 })}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter') {
+                ev.preventDefault();
+                step(ev.shiftKey ? -1 : 1);
+              } else if (ev.key === 'Escape') setSearch(null);
+            }}
+            placeholder="Search in this chat"
+            aria-label="Search in this chat"
+            className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted focus:outline-none"
+          />
+          <span className="shrink-0 text-[12.5px] tabular-nums text-muted" aria-live="polite">
+            {term.length >= 2 ? (matches.length ? `${Math.min(search.i, matches.length - 1) + 1} of ${matches.length}` : 'No results') : ''}
+          </span>
+          <button type="button" onClick={() => step(1)} disabled={!matches.length} className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink disabled:opacity-40" aria-label="Older match" title="Older (Enter)">
+            <ChevronUp className="size-4" />
+          </button>
+          <button type="button" onClick={() => step(-1)} disabled={!matches.length} className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink disabled:opacity-40" aria-label="Newer match" title="Newer (Shift+Enter)">
+            <ChevronDown className="size-4" />
+          </button>
+          <button type="button" onClick={() => setSearch(null)} className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink" aria-label="Close search">
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
       {locked ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4">
           <UnlockForm onUnlocked={() => e.unlockConv(conv.id)} />
@@ -506,6 +573,7 @@ export function ChatView({
           onJump={jumpTo}
           actions={actions}
           selected={selected}
+          term={term.length >= 2 ? term : ''}
         />
       </div>
       )}
@@ -568,6 +636,7 @@ export function ChatView({
         />
       )}
 
+      {canPost && !locked && !selected && <ScheduledBar conv={conv.id} />}
       {twoPerson && canPost && !locked && !selected && <PetDock conv={conv.id} peerName={title} />}
 
       {locked ? null : selected ? (
@@ -672,7 +741,9 @@ function MessageList({
   onJump,
   actions,
   selected,
+  term,
 }: {
+  term: string;
   events: StoredEvent[];
   hasOlder: boolean;
   isGroup: boolean;
@@ -722,10 +793,57 @@ function MessageList({
           actions={actions}
           selecting={!!selected}
           selected={!!selected?.has(ev.id)}
+          term={term}
         />
       </div>,
     );
     prev = ev;
   }
   return <>{out}</>;
+}
+
+/** The words a message can be found by in "Search in chat". */
+function searchableText(e: ReturnType<typeof useEngine>, x: StoredEvent): string {
+  const b = x.body as Record<string, unknown>;
+  if (x.local.revoked || b.viewOnce === true || b.secret === true) return '';
+  switch (x.kind) {
+    case 'text':
+      return e.textOf(x);
+    case 'image':
+      return String(b.caption ?? '');
+    case 'file':
+      return b.voice === true ? '' : `${String(b.name ?? '')} ${String(b.caption ?? '')}`;
+    case 'poll':
+      return [String(b.q ?? ''), ...((b.options as string[]) ?? [])].join(' ');
+    case 'location':
+      return String(b.label ?? '');
+    default:
+      return '';
+  }
+}
+
+/** "🎂 Today is Priya's birthday", with confetti once a day per chat. */
+function BirthdayBanner({ conv, people }: { conv: string; people: string[] }) {
+  const e = useEngine();
+  const today = new Date().toDateString();
+  const who = people.filter((u) => e.isBirthday(u));
+  const key = `humble.bday.${conv}`;
+  useEffect(() => {
+    if (!who.length || localStorage.getItem(key) === today) return;
+    localStorage.setItem(key, today);
+    emitBlast('🎉');
+    window.setTimeout(() => emitBlast('🎂'), 900);
+  }, [who.length, key, today]);
+  if (!who.length) return null;
+  const names = who.map((u) => (u === e.me ? 'your' : `${e.nameOf(u).split(' ')[0]}'s`));
+  const text = names.length === 1 ? `Today is ${names[0]} birthday` : `Today is ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} birthday`;
+  return (
+    <div className="flex shrink-0 items-center justify-center gap-2 border-b border-line bg-warning-soft px-4 py-1.5 text-center text-[13px] text-ink-soft">
+      <span aria-hidden>🎂</span>
+      <span className="font-medium">{text}</span>
+      <button type="button" onClick={() => emitBlast('🎉')} className="text-[12.5px] font-semibold text-accent hover:underline">
+        Celebrate
+      </button>
+    </div>
+  );
 }

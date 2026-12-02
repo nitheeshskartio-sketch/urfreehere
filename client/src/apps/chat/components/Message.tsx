@@ -1,8 +1,10 @@
-import { Ban, Check, CheckCheck, CheckSquare, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
 import { PollCard } from './Poll';
+import { VoiceNote } from './Voice';
+import { LinkCard } from './LinkCard';
 import { VoiceCard } from './VoiceCall';
 import { useEngine, useFileUrl } from '../hooks';
 import type { ViewOnceSnapshot } from '../lib/engine';
@@ -10,10 +12,11 @@ import { formatCoord, mapsLink } from '../lib/geo';
 import { isEmojiOnly, linkify } from '../lib/linkify';
 import { extOf, sanitizeName } from '../lib/media';
 import { clockTime } from '../lib/time';
-import { REACTIONS, type FileBody, type GifBody, type LocationBody, type Reaction, type StoredEvent } from '../lib/types';
+import { REACTIONS, type FileBody, type GifBody, type LinkPreview, type LocationBody, type Reaction, type StoredEvent } from '../lib/types';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { Menu } from '../../../ui/Menu';
 import { useContextMenu } from '../../../ui/ContextMenu';
+import { navigate } from '../../../lib/router';
 import { Modal } from '../../../ui/Modal';
 import { Ticks } from './Ticks';
 
@@ -27,7 +30,10 @@ export function Message({
   actions,
   selecting = false,
   selected = false,
+  term = '',
 }: {
+  /** "Search in chat" text to highlight. */
+  term?: string;
   event: StoredEvent;
   showSender: boolean;
   isGroup: boolean;
@@ -59,7 +65,7 @@ export function Message({
   const secret = (body as { secret?: boolean }).secret === true && !viewOnce;
   const [revealed, setRevealed] = useState(false);
   const [readBy, setReadBy] = useState(false);
-  const sticker = event.kind === 'gif' && !!(body as { sticker?: boolean }).sticker && !viewOnce;
+  const sticker = (event.kind === 'gif' || event.kind === 'image') && !!(body as { sticker?: boolean }).sticker && !viewOnce;
   const media = (event.kind === 'image' || event.kind === 'location' || event.kind === 'gif') && !viewOnce;
   const fullTime = new Date(event.ts).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const revoked = !!event.local.revoked;
@@ -78,10 +84,19 @@ export function Message({
   const deleteMe = () => window.confirm('Delete this message from this device? Others will still have it.') && void e.deleteLocal([event.id]);
   const react = (r: Reaction) => void e.react(event, r);
   const gestureKind = event.kind === 'hug' || event.kind === 'slap' || event.kind === 'knock';
-  const noCopy = event.kind === 'image' || event.kind === 'gif' || gestureKind || event.kind === 'voice' || viewOnce || (secret && !revealed) || revoked;
+  const noCopy = event.kind === 'image' || event.kind === 'gif' || gestureKind || event.kind === 'voice' || body.voice === true || viewOnce || (secret && !revealed) || revoked;
   const noForward = revoked || viewOnce || secret || gestureKind || event.kind === 'voice' || event.kind === 'promise' || event.kind === 'poll';
   const menuItems = [
     { label: 'Reply', icon: Reply, onSelect: () => onReply(event), hidden: revoked },
+    {
+      label: 'Reply privately',
+      icon: MessageCircle,
+      hidden: revoked || mine || !event.conv.startsWith('g:'),
+      onSelect: () => {
+        const dm = e.replyPrivately(event);
+        if (dm) navigate(`/chat/c/${encodeURIComponent(dm)}`);
+      },
+    },
     { label: 'Edit', icon: Pencil, onSelect: () => setEditing(true), hidden: !e.canEdit(event) },
     { label: 'Copy', icon: Copy, onSelect: copy, hidden: noCopy },
     { label: 'Forward', icon: Forward, onSelect: () => actions?.onForward([event.id]), hidden: !actions || noForward },
@@ -162,6 +177,9 @@ export function Message({
         {showSender && (
           <p className="chat-meta mb-1 flex items-baseline gap-2 px-0.5 text-muted">
             {!mine && <span className="font-semibold text-ink-soft">{e.nameOf(event.author)}</span>}
+            {!mine && e.tagOf(event.conv, event.author) && (
+              <span className="rounded border border-line px-1 text-[10.5px] font-medium text-muted">{e.tagOf(event.conv, event.author)}</span>
+            )}
             <span>{clockTime(event.ts)}</span>
           </p>
         )}
@@ -180,7 +198,13 @@ export function Message({
                   onClick={() => replied && onJump(replied.id)}
                   className={`mb-1.5 block w-full min-w-0 max-w-full overflow-hidden rounded border-l-[3px] border-accent bg-ink/[0.05] px-2.5 py-1.5 text-left ${media ? 'm-1 w-[calc(100%-8px)]' : ''}`}
                 >
-                  <span className="block truncate text-[12px] font-semibold text-ink-soft">{replied ? e.nameOf(replied.author) : 'Message'}</span>
+                  <span className="block truncate text-[12px] font-semibold text-ink-soft">
+                    {replied ? e.nameOf(replied.author) : 'Message'}
+                    {/* A private reply to a group message says which group. */}
+                    {replied && replied.conv !== event.conv && replied.conv.startsWith('g:') && (
+                      <span className="font-normal text-muted"> · in {(() => { const c = e.convs.get(replied.conv); return c ? e.convTitle(c) : 'a group'; })()}</span>
+                    )}
+                  </span>
                   <span className="line-clamp-2 whitespace-normal break-words text-[13px] text-muted [overflow-wrap:anywhere]">
                     {replied ? e.describe(replied).slice(0, 240) : 'Original message not available'}
                   </span>
@@ -208,11 +232,22 @@ export function Message({
                 ) : bigEmoji ? (
                   <p className="px-1.5 text-4xl leading-tight">{text}</p>
                 ) : (
-                  <LongText text={text} tags={mentionTags} />
+                  <>
+                    <LongText text={text} tags={mentionTags} term={term} />
+                    {body.preview && !secret ? <LinkCard p={body.preview as LinkPreview} /> : null}
+                  </>
                 ))}
               {edited && !editing && !revoked && <span className="chat-meta mt-0.5 block text-right italic text-muted">edited</span>}
-              {event.kind === 'image' && <ImageContent body={body as unknown as FileBody} onOpen={onOpenImage} />}
-              {event.kind === 'file' && <FileContent body={body as unknown as FileBody} />}
+              {event.kind === 'image' && (sticker ? <PhotoSticker fileId={String(body.fileId)} size={Number(body.size)} /> : <ImageContent body={body as unknown as FileBody} onOpen={onOpenImage} />)}
+              {event.kind === 'file' &&
+                (body.voice === true ? (
+                  <div>
+                    <VoiceNote fileId={String(body.fileId)} duration={typeof body.duration === 'number' ? body.duration : undefined} mine={mine} />
+                    {!e.hasFile(String(body.fileId)) && <TransferStatus fileId={String(body.fileId)} size={Number(body.size)} />}
+                  </div>
+                ) : (
+                  <FileContent body={body as unknown as FileBody} />
+                ))}
               {event.kind === 'location' && <LocationContent body={body as unknown as LocationBody} />}
               {event.kind === 'gif' && <GifContent body={body as unknown as GifBody} />}
               {event.kind === 'promise' && <PromiseCard event={event} mine={mine} />}
@@ -417,6 +452,13 @@ function TransferStatus({ fileId, size }: { fileId: string; size: number }) {
     );
   }
   return null;
+}
+
+/** A sticker made from someone's photo: shown without a bubble. */
+function PhotoSticker({ fileId, size }: { fileId: string; size: number }) {
+  const url = useFileUrl(fileId);
+  if (!url) return <TransferStatus fileId={fileId} size={size} />;
+  return <img src={url} alt="Sticker" className="block size-[140px] object-contain" draggable={false} />;
 }
 
 function ImageContent({ body, onOpen }: { body: FileBody; onOpen: (fileId: string) => void }) {
@@ -696,6 +738,25 @@ function ViewOnceViewer({ snapshot, onClose }: { snapshot: ViewOnceSnapshot; onC
   );
 }
 
+/** Marks "Search in chat" matches in a message. */
+function withSearch(nodes: ReactNode[], term: string): ReactNode[] {
+  if (!term) return nodes;
+  const re = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+  return nodes.flatMap((n, i): ReactNode[] =>
+    typeof n !== 'string'
+      ? [n]
+      : n.split(re).map((part, j) =>
+          part.toLowerCase() === term ? (
+            <mark key={`s${i}-${j}`} className="rounded bg-warning/40 px-0.5 text-ink">
+              {part}
+            </mark>
+          ) : (
+            part
+          ),
+        ),
+  );
+}
+
 /** Colours "@Name" and "@everyone" in a message. */
 function withMentions(nodes: ReactNode[], tags: string[]): ReactNode[] {
   if (!tags.length) return nodes;
@@ -716,7 +777,7 @@ function withMentions(nodes: ReactNode[], tags: string[]): ReactNode[] {
 }
 
 /** Long messages are cut to 8 lines with "Show more" / "Show less". */
-function LongText({ text, tags = [] }: { text: string; tags?: string[] }) {
+function LongText({ text, tags = [], term = '' }: { text: string; tags?: string[]; term?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -733,7 +794,7 @@ function LongText({ text, tags = [] }: { text: string; tags?: string[] }) {
   return (
     <>
       <p ref={ref} className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-[8]'}`}>
-        {withMentions(linkify(text), tags)}
+        {withSearch(withMentions(linkify(text), tags), term)}
       </p>
       {(clipped || open) && (
         <button type="button" onClick={() => setOpen((o) => !o)} className="chat-meta mt-1 font-semibold text-accent hover:underline">

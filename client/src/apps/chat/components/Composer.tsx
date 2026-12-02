@@ -1,13 +1,16 @@
-import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen, Users, BarChart3 } from 'lucide-react';
+import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen, Users, BarChart3, Clock } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, classify } from '../lib/media';
-import type { SendMode, StoredEvent } from '../lib/types';
+import type { LinkPreview, SendMode, StoredEvent } from '../lib/types';
 import { AttachmentPreview, type PendingAttachment } from './AttachmentPreview';
 import { ExpressionPicker } from './ExpressionPicker';
 import { LocationPicker } from './LocationPicker';
 import { CreatePollDialog } from './Poll';
+import { VoiceRecorder } from './Voice';
+import { SendLaterDialog } from './SendLater';
+import { LinkCard } from './LinkCard';
 import { Menu } from '../../../ui/Menu';
 
 export function Composer({
@@ -50,6 +53,7 @@ export function Composer({
   }, [sendMenu]);
   const [locationOpen, setLocationOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
@@ -102,13 +106,13 @@ export function Composer({
   const mentionAt = mentionMatch ? caret - mentionMatch[1].length - 1 : -1;
   const mentionQuery = mentionMatch?.[1].toLowerCase() ?? '';
   const group = isGroup ? e.groups.get(convId.slice(2)) : undefined;
-  const mentionOptions: { id: string; label: string; everyone?: boolean }[] =
+  const mentionOptions: { id: string; label: string; everyone?: boolean; tag?: string }[] =
     mentionMatch && mentionAt !== mentionClosedAt && group
       ? [
           ...('everyone'.startsWith(mentionQuery) ? [{ id: '*', label: 'everyone', everyone: true }] : []),
           ...[...group.members.keys()]
             .filter((u) => u !== e.me)
-            .map((u) => ({ id: u, label: e.nameOf(u) }))
+            .map((u) => ({ id: u, label: e.nameOf(u), tag: group.members.get(u)?.tag }))
             .filter((o) => !mentionQuery || o.label.toLowerCase().split(/\s+/).some((w) => w.startsWith(mentionQuery)) || o.label.toLowerCase().includes(mentionQuery))
             .sort((a, b) => a.label.localeCompare(b.label))
             .slice(0, 8),
@@ -126,12 +130,47 @@ export function Composer({
     placeCaret.current = pos;
   };
 
+  // Only the mentions still in the text count; @everyone can also be typed.
+  const mentionPayload = () => {
+    if (!isGroup) return undefined;
+    const users = [...picked].filter(([tag]) => text.includes(tag)).map(([, id]) => id);
+    return { users, everyone: /(^|\s)@everyone\b/i.test(text) };
+  };
+
+  // Link preview (only when turned on in Settings): fetched a moment after a link is typed.
+  const [preview, setPreview] = useState<LinkPreview | null>(null);
+  const [previewOff, setPreviewOff] = useState<string | null>(null);
+  const firstUrl = /https?:\/\/[^\s<>"']+/i.exec(text)?.[0]?.replace(/[.,!?)\]]+$/, '') ?? null;
+  useEffect(() => {
+    if (!e.settings.linkPreviews || !firstUrl || firstUrl === previewOff) return setPreview(null);
+    if (preview && firstUrl.startsWith(preview.url.replace(/\/$/, ''))) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void e.linkPreview(firstUrl).then((p) => alive && setPreview(p));
+    }, 700);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [firstUrl, e.settings.linkPreviews, previewOff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [laterOpen, setLaterOpen] = useState(false);
+  const scheduleAt = (at: number) => {
+    setLaterOpen(false);
+    void e.scheduleText(convId, text, at, replyTo?.id ?? null, mentionPayload()).then(() => {
+      if (at > Date.now() + 30_000) {
+        setPicked(new Map());
+        update('');
+        onCancelReply();
+      }
+    });
+  };
+
   const send = (as: SendMode = mode) => {
     if (!text.trim()) return;
-    // Only the mentions still in the text count; @everyone can also be typed.
-    const users = [...picked].filter(([tag]) => text.includes(tag)).map(([, id]) => id);
-    const everyone = isGroup && /(^|\s)@everyone\b/i.test(text);
-    void e.sendText(convId, text, replyTo?.id ?? null, as, isGroup ? { users, everyone } : undefined);
+    void e.sendText(convId, text, replyTo?.id ?? null, as, mentionPayload(), preview && firstUrl && firstUrl !== previewOff ? { ...preview, url: firstUrl } : null);
+    setPreview(null);
+    setPreviewOff(null);
     setPicked(new Map());
     update('');
     onCancelReply();
@@ -252,6 +291,14 @@ export function Composer({
           </div>
         )}
 
+        {preview && !recording && (
+          <div className="border-b border-line px-3 py-2">
+            <LinkCard p={preview} onRemove={() => {
+              setPreviewOff(firstUrl);
+              setPreview(null);
+            }} />
+          </div>
+        )}
         {mentionOpen && (
           <ul id="mention-list" role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-30 mb-1.5 max-h-72 w-[min(300px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel py-1 shadow-pop">
             {mentionOptions.map((o, i) => (
@@ -273,6 +320,7 @@ export function Composer({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{o.everyone ? '@everyone' : o.label}</span>
                     {o.everyone && <span className="block text-[11.5px] text-muted">Notify everyone in this group</span>}
+                    {o.tag && <span className="block truncate text-[11.5px] text-muted">{o.tag}</span>}
                   </span>
                 </button>
               </li>
@@ -286,10 +334,17 @@ export function Composer({
               setEmojiOpen(false);
               setPending({ type: 'gif', gif: g, sticker });
             }}
+            onMySticker={(url) => {
+              setEmojiOpen(false);
+              void e.sendMySticker(convId, url, replyTo?.id ?? null);
+              onCancelReply();
+            }}
             onClose={() => setEmojiOpen(false)}
           />
         )}
         <div className="flex items-end gap-1 py-1 pl-3 pr-1.5">
+          {!recording && (
+          <>
           <textarea
             ref={area}
             value={text}
@@ -352,6 +407,14 @@ export function Composer({
               ]}
             />
           </div>
+          </>
+          )}
+          {/* Voice message: the mic while the box is empty; the recording bar while recording. */}
+          {(recording || !text.trim()) && (
+            <VoiceRecorder convId={convId} replyTo={replyTo?.id ?? null} onSent={onCancelReply} onActive={setRecording} />
+          )}
+          {!recording && (
+          <>
           <span className="mx-1 mb-2 h-5 w-px bg-line" aria-hidden="true" />
           <div ref={sendWrap} className="relative mb-0.5">
             {/* Right-click (or long-press) the Send button for secret sending, like a spoiler. */}
@@ -366,7 +429,7 @@ export function Composer({
               aria-haspopup="menu"
               className={`flex size-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent-soft ${text.trim() ? 'text-accent' : 'text-muted'}`}
               aria-label={mode === 'secret' ? 'Send secretly' : mode === 'once' ? 'Send as view once' : 'Send'}
-              title={mode === 'normal' ? `Send (right-click to send secretly, as view once${twoPerson ? ' or as a promise' : ''})` : 'Right-click for options'}
+              title={mode === 'normal' ? `Send (right-click to send later, secretly, as view once${twoPerson ? ' or as a promise' : ''})` : 'Right-click for options'}
             >
               {mode === 'secret' ? <EyeOff className="size-5" /> : mode === 'once' ? <Flame className="size-5" /> : <SendHorizontal className="size-5" />}
             </button>
@@ -393,6 +456,22 @@ export function Composer({
                     </span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!text.trim()}
+                  onClick={() => {
+                    setSendMenu(false);
+                    if (text.trim()) setLaterOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-subtle disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <Clock className="size-4 shrink-0 text-muted" />
+                  <span className="flex-1">
+                    Send later…
+                    <span className="block text-[11.5px] text-muted">Pick a time; it's sent while Humble is open</span>
+                  </span>
+                </button>
                 {(
                   [
                     ['secret', EyeOff, 'Send secretly', 'Hidden until clicked', 'Ctrl⇧↵'],
@@ -445,6 +524,8 @@ export function Composer({
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
       </div>
 
@@ -473,6 +554,7 @@ export function Composer({
         }}
       />
       {pending && <AttachmentPreview pending={pending} initialMode={mode} onCancel={() => setPending(null)} onSend={sendPending} />}
+      {laterOpen && <SendLaterDialog preview={text.trim()} onPick={scheduleAt} onClose={() => setLaterOpen(false)} />}
       {pollOpen && <CreatePollDialog conv={convId} onClose={() => setPollOpen(false)} />}
       {locationOpen && (
         <LocationPicker

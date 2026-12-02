@@ -15,6 +15,8 @@ export interface Profile {
   name: string;
   status: string;
   avatar: AvatarRef;
+  /** "MM-DD" (no year). Contacts see 🎂 and confetti on the day. */
+  birthday?: string | null;
   updatedAt: number;
 }
 
@@ -195,6 +197,8 @@ export interface Settings {
   idleLock: boolean;
   /** Festive decorations (Christmas, New Year, Onam, Diwali) when it's the season. */
   seasonal: boolean;
+  /** Link previews for links I send (the server fetches the page). Off unless turned on. */
+  linkPreviews?: boolean;
   /** Chat lock: PIN (salted PBKDF2 hash) and, optionally, a fingerprint / face passkey on this device. */
   chatLock?: ChatLockConfig | null;
 }
@@ -204,6 +208,15 @@ export interface ChatLockConfig {
   hash: string;
   /** WebAuthn credential ID (base64url) for unlocking with fingerprint / face. */
   credId?: string;
+}
+
+/** A link's title, description, site and small picture, attached by the sender. */
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description?: string;
+  site?: string;
+  image?: string;
 }
 
 /** A message shown at the top of a chat until `until`. */
