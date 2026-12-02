@@ -4,13 +4,13 @@ import type { AvatarRef } from './avatars';
 
 /**
  * Festive decorations differ from picture to picture: each person gets one of
- * six looks (ring, ornament and motion; see .season-av[data-sv] in index.css),
+ * six looks (ring colours and ornament; see .season-av[data-sv] in index.css),
  * picked at random once per page load. Not saved: a reload picks again.
  */
-const looks = new Map<string, { look: number; delay: number }>();
+const looks = new Map<string, { look: number }>();
 function festiveLook(key: string) {
   let l = looks.get(key);
-  if (!l) looks.set(key, (l = { look: Math.floor(Math.random() * 6), delay: Math.round(Math.random() * 60) / 10 }));
+  if (!l) looks.set(key, (l = { look: Math.floor(Math.random() * 6) }));
   return l;
 }
 
@@ -67,8 +67,8 @@ export function Avatar({
   }
   return (
     <span
-      className={`relative inline-block shrink-0 ${size >= 28 ? 'season-av' : ''} ${className}`}
-      style={{ ...style, ['--av' as string]: `${size}px`, ...(size >= 28 ? { ['--sd' as string]: `-${festiveLook(seed ?? name).delay}s` } : {}) }}
+      className={`relative inline-block shrink-0 ${size >= 28 ? 'season-av' : ''} ${size >= 48 ? 'season-orn' : ''} ${className}`}
+      style={{ ...style, ['--av' as string]: `${size}px` }}
       data-sv={size >= 28 ? festiveLook(seed ?? name).look : undefined}
     >
       <span className="block size-full overflow-hidden rounded-full bg-surface">{inner}</span>

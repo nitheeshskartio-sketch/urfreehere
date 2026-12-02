@@ -285,11 +285,11 @@ The automated end-to-end run used headless Chrome with separate browser profiles
 
 ## Festive decorations
 
-During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), profile pictures get a festive ring and a small ornament, and the top bar gets a thin festive line and a greeting. Nothing else changes.
+During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), profile pictures get a thin festive ring (and large ones a small ornament), and the top bar gets a faint festive line and a greeting. Nothing else changes.
 
 - The admin console (Controls → Festive decorations) can pick a festival, follow the calendar (Automatic, the default) or switch them off for everyone.
 - Each person can turn them off in Settings → Appearance → Festive decorations.
-- Every profile picture gets one of six looks per festival (ring colours, ring motion, ornament and its motion), picked at random when the app loads and not saved, so pictures look different from each other and change after a reload. Each one starts its motion at a different moment.
+- Every profile picture gets one of six looks per festival (ring colours and ornament), picked at random when the app loads and not saved. The style is deliberately calm: a thin, still ring; a small ornament only on large pictures (profile and group info, not in lists or messages); a faint line under the top bar and a plain greeting. Nothing moves.
 - Onam and Diwali move each year: their dates are in `client/src/site/season.ts` (2025–2030). Check them each year, or set the festival from the admin console.
 
 ## Chat tools
@@ -339,3 +339,7 @@ Anyone can leave a group, admins included (**Leave group** in the ⋮ menu or in
 ## Version
 
 The version shows under the logo in the top bar (v1.1, v1.2, …). It's `APP_VERSION` in `client/src/version.ts` and goes up by one with every release.
+
+## Deleted accounts in groups
+
+When an account has been missing from the account directory for 24 hours (deleted by the site admin, or removed for inactivity), each device deletes its chats with that person and also leaves them out of every group: they're no longer listed, counted, @mentionable or shown in Read by. If they were the group's only admin, the longest-standing remaining member becomes admin. Each device keeps the list of deleted accounts (`goneUsers`) and applies it when it works out a group's members, so every device reaches the same result. People already deleted before this change are caught the same way on the next directory checks. If the same account ever comes back, it's back in its groups.

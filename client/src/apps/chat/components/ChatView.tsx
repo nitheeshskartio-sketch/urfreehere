@@ -392,7 +392,7 @@ export function ChatView({
             { label: 'Select messages', icon: CheckSquare, hidden: locked || !events.length, onSelect: () => setSelected(new Set()) },
             { label: 'Chat background', icon: Palette, hidden: locked, onSelect: () => setDialog('background') },
             { label: e.hasLock(conv.id) ? 'Remove chat lock' : 'Lock chat', icon: e.hasLock(conv.id) ? LockOpen : Lock, hidden: self, onSelect: lockToggle },
-            { label: 'Invite people', icon: UserPlus, onSelect: onInvite, hidden: !activeGroup },
+            { label: 'Invite people', icon: UserPlus, onSelect: onInvite, hidden: !activeGroup || !e.isAdmin(conv.groupId!) },
             { label: 'Change group picture', icon: Camera, onSelect: () => setDialog('group-picture'), hidden: !activeGroup },
             { label: conv.pinned ? 'Unpin chat' : 'Pin chat', icon: Pin, onSelect: () => e.updateConv(conv.id, { pinned: !conv.pinned }) },
             {

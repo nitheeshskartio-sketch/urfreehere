@@ -54,8 +54,8 @@ export function TopBar({ query, onQuery, onProfile, season }: { query: string; o
         </span>
       </a>
       {season && (
-        <span className="season-greet hidden shrink-0 items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 text-[12px] font-medium text-ink-soft xl:inline-flex" title={season.greeting}>
-          <span aria-hidden className="season-greet-emoji inline-block">{season.emoji}</span>
+        <span className="season-greet hidden shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-0.5 text-[12px] text-muted xl:inline-flex" title={season.greeting}>
+          <span aria-hidden>{season.emoji}</span>
           {season.greeting}
         </span>
       )}

@@ -139,11 +139,29 @@ function str(v: unknown, max: number): string | null {
  * checked against the state at that point, so an op that wasn't allowed when
  * it was made (e.g. a non-admin removing someone) has no effect.
  */
-export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<GroupState> {
+/**
+ * When every admin is a deleted account (`gone`), the longest-standing member
+ * still here becomes admin, so the group can still be managed.
+ */
+function promoteIfAdminsGone(st: GroupState, gone: ReadonlySet<UserId>) {
+  if (!gone.size) return;
+  const live = [...st.members.values()].filter((m) => !gone.has(m.userId));
+  if (!live.length || live.some((m) => m.role === 'admin')) return;
+  if (![...st.members.values()].some((m) => m.role === 'admin' && gone.has(m.userId))) return;
+  live.sort((a, c) => a.joinedAt - c.joinedAt)[0].role = 'admin';
+}
+
+/**
+ * `gone`: accounts this device found deleted from the account directory. They
+ * are left out of the members (and can't block admin rights). Every device
+ * checks the same directory, so they all end up with the same group.
+ */
+export async function deriveGroup(groupId: string, ops: ChatEvent[], gone: ReadonlySet<UserId> = new Set()): Promise<GroupState> {
   const st = emptyGroup(groupId);
   const sorted = [...ops].sort(orderOps);
 
   for (const e of sorted) {
+    if (st.valid) promoteIfAdminsGone(st, gone);
     const b = e.body as Record<string, unknown>;
     const op = b.op as GroupOp;
     const actor = st.members.get(e.author);
@@ -235,6 +253,15 @@ export async function deriveGroup(groupId: string, ops: ChatEvent[]): Promise<Gr
         break;
     }
     st.updatedAt = e.ts;
+  }
+  // Deleted accounts are no longer members.
+  if (st.valid && !st.deleted && gone.size) {
+    promoteIfAdminsGone(st, gone);
+    for (const m of [...st.members.values()]) {
+      if (!gone.has(m.userId)) continue;
+      st.members.delete(m.userId);
+      st.former.set(m.userId, { userId: m.userId, pub: m.pub, leftAt: st.updatedAt, reason: 'removed' });
+    }
   }
   return st;
 }

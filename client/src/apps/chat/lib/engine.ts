@@ -414,6 +414,8 @@ export class ChatEngine {
   /** conversation -> emoji each person set for it (latest wins) */
   private moods = new Map<ConvId, Map<UserId, { e: string | null; ts: number }>>();
   private missingSince = new Map<UserId, number>();
+  /** Accounts found deleted from the directory: left out of every group (see deriveGroup). */
+  private goneUsers = new Set<UserId>();
   private byId = new Map<string, StoredEvent>();
   private byFile = new Map<string, StoredEvent>();
   private seqs = new Map<ConvId, Map<UserId, Set<number>>>();
@@ -586,6 +588,7 @@ export class ChatEngine {
       // set while the server ran without MongoDB; such devices simply register again.)
       this.registered = (await db.get<boolean>('kv', 'accountConfirmed')) ?? false;
       for (const [k, v] of Object.entries((await db.get<Record<string, number>>('kv', 'missingSince')) ?? {})) this.missingSince.set(k, v);
+      for (const id of (await db.get<UserId[]>('kv', 'goneUsers')) ?? []) this.goneUsers.add(id);
       for (const c of await db.getAll<Contact>('contacts')) this.contacts.set(c.userId, c);
       for (const c of await db.getAll<Conversation>('convs')) this.convs.set(c.id, c);
       for (const [k, v] of Object.entries((await db.get<Record<string, Profile>>('kv', 'profiles')) ?? {})) this.profiles.set(k, v);
@@ -1168,6 +1171,8 @@ export class ChatEngine {
       for (const m of g.members.keys()) set.add(m);
     }
     for (const members of this.restoredGroups.values()) for (const m of members) if (!this.isBlocked(m)) set.add(m);
+    // Keep checking deleted accounts: if one comes back, it's back in its groups.
+    for (const id of this.goneUsers) set.add(id);
     set.delete(this.me);
     return set;
   }
@@ -1773,7 +1778,7 @@ export class ChatEngine {
     const run = prev.then(async () => {
       const ops = (this.events.get(`g:${groupId}`) ?? []).filter((e) => e.kind === 'op');
       const before = this.groups.get(groupId);
-      const state = await deriveGroup(groupId, ops);
+      const state = await deriveGroup(groupId, ops, this.goneUsers);
       this.groups.set(groupId, state);
       if (state.members.has(this.me) && this.restoredGroups.delete(groupId)) this.saveRestoredGroups();
       this.queueLinks();
@@ -2895,6 +2900,12 @@ export class ChatEngine {
         removed = true;
       }
     }
+    // Out of every group too.
+    if (!this.goneUsers.has(userId)) {
+      this.goneUsers.add(userId);
+      void db.put('kv', [...this.goneUsers], 'goneUsers');
+      for (const [gid, g] of this.groups) if (g.members.has(userId)) void this.rederive(gid);
+    }
     this.sessions.get(userId)?.close('purged');
     this.receiptQueue.delete(userId);
     this.contacts.delete(userId);
@@ -2913,6 +2924,11 @@ export class ChatEngine {
       if (id === this.me) continue;
       if (found.has(id)) {
         if (this.missingSince.delete(id)) changed = true;
+        // A deleted account is back (same ID): it's in its groups again.
+        if (this.goneUsers.delete(id)) {
+          void db.put('kv', [...this.goneUsers], 'goneUsers');
+          for (const gid of this.groups.keys()) void this.rederive(gid);
+        }
         continue;
       }
       const since = this.missingSince.get(id);
