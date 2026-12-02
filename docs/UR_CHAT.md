@@ -411,3 +411,11 @@ Text you've typed but not sent stays in that chat's message box, and the chat li
 ## Unread messages
 
 Opening a chat with unread messages shows a "N unread messages" line where they start and scrolls there; if you scroll away from it, an "↑ N unread" button jumps back.
+
+## React with any emoji
+
+Next to the quick reactions (👍 👎 ❤️ 💔 🖐️) there's a **+** (hover bar, right-click menu, or "More reactions…" on phones) that opens an emoji panel with search and recent emoji. Any single emoji can be a reaction; one that matches a quick reaction counts as it (so there's one 👍 chip). Each person still has one reaction per message. 👍 / 👎 still count on the like meter. Reactions are checked to be a single emoji.
+
+## Photo albums
+
+Photos one person sends together (one batch: seconds apart, with nothing else in between) show as one album: 2 side by side, 3 as one wide and two below, 4 as 2 × 2, more as 2 × 2 with "+N". Tap a photo to open the viewer. A photo with its own caption starts a new album. The album's menu acts on all its photos (Forward, Star, Delete for me); Reply quotes the album. While selecting messages, photos show one by one so each can be picked.

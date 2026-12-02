@@ -80,7 +80,7 @@ export function ExpressionPicker({
   );
 }
 
-function EmojiGrid({ onPick }: { onPick: (e: string) => void }) {
+export function EmojiGrid({ onPick }: { onPick: (e: string) => void }) {
   const [query, setQuery] = useState('');
   const [recent, setRecent] = useState(recentEmoji);
   const pick = (em: string) => {

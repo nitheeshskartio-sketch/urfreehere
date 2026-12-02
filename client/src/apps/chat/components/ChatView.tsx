@@ -818,7 +818,13 @@ function MessageList({
   ];
   let lastDay = '';
   let prev: StoredEvent | null = null;
-  for (const ev of events) {
+  let skip = 0;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (skip > 0) {
+      skip--;
+      continue;
+    }
     const day = new Date(ev.ts).toDateString();
     if (day !== lastDay) {
       lastDay = day;
@@ -848,9 +854,26 @@ function MessageList({
       prev = null;
     }
     const showSender = !prev || prev.author !== ev.author || ev.ts - prev.ts > 5 * 60_000;
+    // Photos sent together (one batch) become one album (not while selecting, so each can be picked).
+    let album: StoredEvent[] | undefined;
+    if (!selected && albumPhoto(ev)) {
+      const group = [ev];
+      for (let j = i + 1; j < events.length && group.length < 30; j++) {
+        const nx = events[j];
+        // Same batch: same sender, seconds apart, and no new caption (a caption starts a new album).
+        if (!albumPhoto(nx) || nx.author !== ev.author || nx.ts - group[group.length - 1].ts > 15_000 || unread?.id === nx.id || (nx.body as Record<string, unknown>).caption) break;
+        if (new Date(nx.ts).toDateString() !== day) break;
+        group.push(nx);
+      }
+      if (group.length > 1) {
+        album = group;
+        skip = group.length - 1;
+      }
+    }
     out.push(
       <div key={ev.id} className="rounded-lg transition-colors duration-700">
         <Message
+          album={album}
           event={ev}
           showSender={showSender}
           isGroup={isGroup}
@@ -864,7 +887,7 @@ function MessageList({
         />
       </div>,
     );
-    prev = ev;
+    prev = album ? album[album.length - 1] : ev;
   }
   return <>{out}</>;
 }
@@ -913,4 +936,10 @@ function BirthdayBanner({ conv, people }: { conv: string; people: string[] }) {
       </button>
     </div>
   );
+}
+
+/** A normal photo that can join an album (not a sticker, secret, view-once or deleted). */
+function albumPhoto(x: StoredEvent): boolean {
+  const b = x.body as Record<string, unknown>;
+  return x.kind === 'image' && !x.local.revoked && b.sticker !== true && b.viewOnce !== true && b.secret !== true;
 }

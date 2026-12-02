@@ -1,10 +1,11 @@
-import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, Smile, Star, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, Smile, SmilePlus, Star, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
 import { PollCard } from './Poll';
 import { VoiceNote } from './Voice';
 import { LinkCard } from './LinkCard';
+import { ReactionPicker } from './ReactionPicker';
 import { VoiceCard } from './VoiceCall';
 import { useEngine, useFileUrl } from '../hooks';
 import type { ViewOnceSnapshot } from '../lib/engine';
@@ -31,7 +32,10 @@ export function Message({
   selecting = false,
   selected = false,
   term = '',
+  album,
 }: {
+  /** Photos sent together: shown as one grid (this event is the first). */
+  album?: StoredEvent[];
   /** "Search in chat" text to highlight. */
   term?: string;
   event: StoredEvent;
@@ -65,6 +69,12 @@ export function Message({
   const secret = (body as { secret?: boolean }).secret === true && !viewOnce;
   const [revealed, setRevealed] = useState(false);
   const [readBy, setReadBy] = useState(false);
+  // "+": react with any emoji, picked from a small emoji panel.
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const openMore = (el: Element | null) => {
+    const r = el?.getBoundingClientRect();
+    setMoreAt(r ? { x: r.left, y: r.bottom + 4 } : { x: window.innerWidth / 2 - 160, y: window.innerHeight / 2 - 170 });
+  };
   const sticker = (event.kind === 'gif' || event.kind === 'image') && !!(body as { sticker?: boolean }).sticker && !viewOnce;
   const media = (event.kind === 'image' || event.kind === 'location' || event.kind === 'gif') && !viewOnce;
   const fullTime = new Date(event.ts).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -86,7 +96,30 @@ export function Message({
   const gestureKind = event.kind === 'hug' || event.kind === 'slap' || event.kind === 'knock';
   const noCopy = event.kind === 'image' || event.kind === 'gif' || gestureKind || event.kind === 'voice' || body.voice === true || viewOnce || (secret && !revealed) || revoked;
   const noForward = revoked || viewOnce || secret || gestureKind || event.kind === 'voice' || event.kind === 'promise' || event.kind === 'poll';
-  const menuItems = [
+  const isAlbum = !!album && album.length > 1;
+  const albumIds = isAlbum ? album!.map((x) => x.id) : [event.id];
+  const allStarred = albumIds.every((id) => e.isStarred(id));
+  const menuItems = isAlbum
+    ? [
+        { label: 'Reply', icon: Reply, onSelect: () => onReply(event), hidden: revoked },
+        { label: `Forward ${album!.length} photos`, icon: Forward, onSelect: () => actions?.onForward(albumIds), hidden: !actions },
+        {
+          label: allStarred ? 'Unstar photos' : 'Star photos',
+          icon: Star,
+          onSelect: () => void (async () => {
+            for (const x of album!) await (allStarred ? e.unstar(x.id) : e.isStarred(x.id) ? Promise.resolve() : e.star(x));
+          })(),
+        },
+        { label: 'Select', icon: CheckSquare, onSelect: () => actions?.onSelect(event.id), hidden: !actions },
+        { label: 'Read by', icon: CheckCheck, onSelect: () => setReadBy(true), hidden: !mine || !event.conv.startsWith('g:') || revoked },
+        {
+          label: `Delete ${album!.length} photos for me`,
+          icon: Trash2,
+          danger: true,
+          onSelect: () => window.confirm(`Delete these ${album!.length} photos from this device? Others will still have them.`) && void e.deleteLocal(albumIds),
+        },
+      ]
+    : [
     { label: 'Reply', icon: Reply, onSelect: () => onReply(event), hidden: revoked },
     {
       label: 'Reply privately',
@@ -118,7 +151,7 @@ export function Message({
       onSelect: deleteEveryone,
     },
     { label: 'Delete for me', icon: Trash2, danger: true, onSelect: deleteMe },
-  ];
+    ];
 
   // Right-click: the message's actions, with quick reactions on top.
   const ctx = useContextMenu(
@@ -142,6 +175,19 @@ export function Message({
                 {r.emoji}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={(ev) => {
+                const el = ev.currentTarget;
+                close();
+                openMore(el);
+              }}
+              className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface hover:text-ink"
+              aria-label="More reactions"
+              title="More reactions"
+            >
+              <SmilePlus className="size-[18px]" />
+            </button>
           </div>
         ),
   );
@@ -245,7 +291,14 @@ export function Message({
                   </>
                 ))}
               {edited && !editing && !revoked && <span className="chat-meta mt-0.5 block text-right italic text-muted">edited</span>}
-              {event.kind === 'image' && (sticker ? <PhotoSticker fileId={String(body.fileId)} size={Number(body.size)} /> : <ImageContent body={body as unknown as FileBody} onOpen={onOpenImage} />)}
+              {event.kind === 'image' &&
+                (sticker ? (
+                  <PhotoSticker fileId={String(body.fileId)} size={Number(body.size)} />
+                ) : album && album.length > 1 ? (
+                  <AlbumGrid events={album} onOpen={onOpenImage} />
+                ) : (
+                  <ImageContent body={body as unknown as FileBody} onOpen={onOpenImage} />
+                ))}
               {event.kind === 'file' &&
                 (body.voice === true ? (
                   <div>
@@ -287,13 +340,22 @@ export function Message({
                       {r.emoji}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={(ev) => openMore(ev.currentTarget)}
+                    className="grid size-7 place-items-center text-muted hover:text-ink"
+                    aria-label="More reactions"
+                    title="More reactions"
+                  >
+                    <SmilePlus className="size-4" />
+                  </button>
                   <span className="mx-0.5 h-4 w-px bg-line" />
                   <button type="button" onClick={() => onReply(event)} className="p-1.5 text-muted hover:text-accent" aria-label="Reply" title="Reply">
                     <Reply className="size-4" />
                   </button>
                 </>
               )}
-              {windowLeft > 0 && (
+              {windowLeft > 0 && !isAlbum && (
                 <button type="button" onClick={deleteEveryone} className="p-1.5 text-danger hover:bg-danger/10" aria-label="Delete for everyone" title={`Delete for everyone (${Math.ceil(windowLeft / 1000)}s left)`}>
                   <Undo2 className="size-4" />
                 </button>
@@ -302,7 +364,7 @@ export function Message({
             </div>
           </div>
           {e.isStarred(event.id) && <Star className="mb-1 size-3 shrink-0 fill-warning text-warning" aria-label="Starred" />}
-          {mine && <Ticks status={e.deliveryOf(event)} className="mb-0.5 shrink-0" />}
+          {mine && <Ticks status={e.deliveryOf(isAlbum ? album![album!.length - 1] : event)} className="mb-0.5 shrink-0" />}
           {/* Touch devices: actions via the same menu, without hover */}
           <div className={selecting ? 'hidden' : 'hidden [@media(pointer:coarse)]:block'}>
             <Menu
@@ -315,6 +377,7 @@ export function Message({
                   onSelect: () => react(r.id),
                   hidden: revoked,
                 })),
+                { label: 'More reactions…', icon: SmilePlus, onSelect: () => openMore(null), hidden: revoked },
                 ...menuItems,
               ]}
             />
@@ -343,9 +406,12 @@ export function Message({
             </button>
           </span>
         )}
-        {!revoked && REACTIONS.some((r) => reactions.counts[r.id] > 0) && (
+        {moreAt && <ReactionPicker x={moreAt.x} y={moreAt.y} onPick={(em) => react(em)} onClose={() => setMoreAt(null)} />}
+        {!revoked && reactions.order.length > 0 && (
           <div className={`relative z-[1] -mt-1 mb-0.5 flex max-w-full flex-wrap gap-1 px-1 ${mine ? 'mr-5 justify-end' : 'ml-1'}`}>
-            {REACTIONS.filter((r) => reactions.counts[r.id] > 0).map((r) => {
+            {reactions.order.map((id) => {
+              const q = REACTIONS.find((x) => x.id === id);
+              const r = { id, emoji: q?.emoji ?? id, label: q?.label ?? id };
               // Who reacted, shown on the chip: "You", or first names.
               const names = reactions.who[r.id].map((u) => (u === e.me ? 'You' : e.nameOf(u).split(' ')[0]));
               const label = names.length <= 2 ? names.join(' & ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
@@ -460,6 +526,81 @@ function TransferStatus({ fileId, size }: { fileId: string; size: number }) {
     );
   }
   return null;
+}
+
+/**
+ * Photos sent together, as one grid: 2 side by side, 3 as one wide and two
+ * small, 4 as 2 × 2, more as 2 × 2 with "+N" on the last tile.
+ */
+function AlbumGrid({ events, onOpen }: { events: StoredEvent[]; onOpen: (fileId: string) => void }) {
+  const shown = events.slice(0, 4);
+  const extra = events.length - shown.length;
+  const caption = (events[0].body as Record<string, unknown>).caption;
+  return (
+    <div className="w-[min(300px,68vw)]">
+      <div className="grid grid-cols-2 gap-1 overflow-hidden rounded-xl">
+        {shown.map((ev, i) => (
+          <AlbumTile
+            key={ev.id}
+            event={ev}
+            wide={events.length === 3 && i === 0}
+            more={i === 3 && extra > 0 ? extra : 0}
+            anchor={i > 0}
+            onOpen={onOpen}
+          />
+        ))}
+      </div>
+      {/* The rest are still in the chat (for search and "Go to message"), just not drawn. */}
+      {events.slice(4).map((ev) => (
+        <span key={ev.id} id={`m-${ev.id}`} className="sr-only" />
+      ))}
+      {typeof caption === 'string' && caption && <p className="chat-text mt-1.5 whitespace-pre-wrap px-1.5 pb-0.5 [overflow-wrap:anywhere]">{caption}</p>}
+    </div>
+  );
+}
+
+function AlbumTile({ event, wide, more, anchor, onOpen }: { event: StoredEvent; wide: boolean; more: number; anchor: boolean; onOpen: (fileId: string) => void }) {
+  const e = useEngine();
+  const b = event.body as unknown as FileBody;
+  const url = useFileUrl(b.fileId);
+  const t = e.transferOf(b.fileId);
+  return (
+    <button
+      type="button"
+      // The first photo's id is on the message row already.
+      id={anchor ? `m-${event.id}` : undefined}
+      onClick={() => url && onOpen(b.fileId)}
+      className={`relative block overflow-hidden bg-subtle ${wide ? 'col-span-2 aspect-[2/1]' : 'aspect-square'}`}
+      aria-label={more ? `Open photo (${more} more)` : url ? 'Open photo' : 'Photo loading'}
+    >
+      {url ? (
+        <img src={url} alt={b.caption ?? 'Photo'} className="size-full object-cover" />
+      ) : b.thumb ? (
+        <img src={b.thumb} alt="" className="size-full scale-110 object-cover blur-md" />
+      ) : null}
+      {!url && (
+        <span className="absolute inset-0 grid place-items-center">
+          {t.status === 'downloading' ? (
+            <LoaderCircle className="size-6 animate-spin text-white drop-shadow" />
+          ) : t.status !== 'done' ? (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                void e.download(b.fileId);
+              }}
+              className="grid size-9 place-items-center rounded-full bg-black/50 text-white"
+              aria-label="Download photo"
+            >
+              <Download className="size-4" />
+            </span>
+          ) : null}
+        </span>
+      )}
+      {more > 0 && <span className="absolute inset-0 grid place-items-center bg-black/50 text-2xl font-semibold text-white">+{more}</span>}
+    </button>
+  );
 }
 
 /** A sticker made from someone's photo: shown without a bubble. */

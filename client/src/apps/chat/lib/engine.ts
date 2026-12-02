@@ -42,6 +42,7 @@ import type {
   Spotlight,
   LinkPreview,
 } from './types';
+import { REACTIONS } from './types';
 
 const MAX_SESSIONS = 40;
 const MAX_STRANGER_SESSIONS = 6;
@@ -267,6 +268,11 @@ function validPreview(v: unknown): boolean {
   return true;
 }
 
+/** A single emoji (with skin tone or joiners), nothing else: for any-emoji reactions. */
+export function isOneEmoji(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= 16 && /\p{Extended_Pictographic}/u.test(v) && !/[\p{L}\p{N}<>\s]/u.test(v);
+}
+
 /** "MM-DD" with a real month and day, or null. */
 export function validBirthday(v: unknown): string | null {
   if (typeof v !== 'string' || !/^\d{2}-\d{2}$/.test(v)) return null;
@@ -323,7 +329,10 @@ function validEvent(e: unknown): e is ChatEvent {
         (b.accuracy === undefined || (typeof b.accuracy === 'number' && b.accuracy >= 0))
       );
     case 'react':
-      return typeof b.target === 'string' && b.target.length <= 64 && (b.r === null || b.r === 'like' || b.r === 'dislike' || b.r === 'love' || b.r === 'broken' || b.r === 'slap');
+      return (
+        typeof b.target === 'string' && b.target.length <= 64 &&
+        (b.r === null || b.r === 'like' || b.r === 'dislike' || b.r === 'love' || b.r === 'broken' || b.r === 'slap' || isOneEmoji(b.r))
+      );
     case 'delete':
       return typeof b.target === 'string' && b.target.length <= 64;
     case 'edit':
@@ -3038,20 +3047,27 @@ export class ChatEngine {
   // ------------------------------------------------------------ reactions
 
   /** Counts per reaction and my own, for a message. */
-  reactionsOf(id: string): { counts: Record<Reaction, number>; who: Record<Reaction, UserId[]>; mine: Reaction | null } {
-    const counts: Record<Reaction, number> = { like: 0, dislike: 0, love: 0, broken: 0, slap: 0 };
-    const who: Record<Reaction, UserId[]> = { like: [], dislike: [], love: [], broken: [], slap: [] };
+  /** Reactions on a message: counts and who, per reaction (quick ones first, then other emoji in the order they came). */
+  reactionsOf(id: string): { counts: Record<string, number>; who: Record<string, UserId[]>; mine: Reaction | null; order: Reaction[] } {
+    const counts: Record<string, number> = {};
+    const who: Record<string, UserId[]> = {};
+    const custom: string[] = [];
     let mine: Reaction | null = null;
-    for (const [author, v] of this.reactions.get(id) ?? []) {
+    const list = [...(this.reactions.get(id) ?? [])].sort((a, b) => a[1].ts - b[1].ts);
+    for (const [author, v] of list) {
       if (!v.r) continue;
-      counts[v.r]++;
+      counts[v.r] = (counts[v.r] ?? 0) + 1;
+      (who[v.r] ??= []);
       // Me first, then others in the order they reacted.
       if (author === this.me) who[v.r].unshift(author);
       else who[v.r].push(author);
       if (author === this.me) mine = v.r;
+      if (!REACTIONS.some((q) => q.id === v.r) && !custom.includes(v.r)) custom.push(v.r);
     }
-    return { counts, who, mine };
+    const order = [...REACTIONS.map((q) => q.id).filter((q) => counts[q]), ...custom];
+    return { counts, who, mine, order };
   }
+
 
   // ------------------------------------------------------------- edits
 
@@ -3284,10 +3300,13 @@ export class ChatEngine {
     if (!isMessage(target) || target.local.revoked) return;
     const err = this.canPost(target.conv);
     if (err) return this.toast(err, 'error');
-    const next = this.reactionsOf(target.id).mine === r ? null : r;
+    // An emoji that matches a quick reaction counts as that one (one 👍 chip, not two).
+    const id = REACTIONS.find((q) => q.emoji === r)?.id ?? r;
+    if (!REACTIONS.some((q) => q.id === id) && !isOneEmoji(id)) return;
+    const next = this.reactionsOf(target.id).mine === id ? null : id;
     await this.publish(await this.makeEvent(target.conv, 'react', { target: target.id, r: next }));
     // 👍 / 👎 on someone's message also counts on their profile's like meter (in my chat with them).
-    if ((next === 'like' || next === 'dislike') && target.author !== this.me) this.bumpMeter(target.author, next);
+    if ((next === 'like' || next === 'dislike') && target.author !== this.me) this.bumpMeter(target.author, next as 'like' | 'dislike');
   }
 
   /** Seconds left to delete one of my messages for everyone (0 = too late). */

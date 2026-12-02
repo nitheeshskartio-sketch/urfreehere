@@ -99,8 +99,10 @@ export interface PromiseStatus {
 export const MOODS = ['😍', '❤️', '🥰', '😊', '🤩', '🥺', '🤝', '😂', '😎', '🤗', '😐', '😴', '😔', '😢', '😡', '💔', '🥶', '🔥', '🙏', '🤔'];
 
 /** Message reactions: one per person per message. */
-export type Reaction = 'like' | 'dislike' | 'love' | 'broken' | 'slap';
-export const REACTIONS: { id: Reaction; emoji: string; label: string }[] = [
+export type QuickReaction = 'like' | 'dislike' | 'love' | 'broken' | 'slap';
+/** One of the quick reactions, or any single emoji (from the "+" picker). */
+export type Reaction = QuickReaction | (string & {});
+export const REACTIONS: { id: QuickReaction; emoji: string; label: string }[] = [
   { id: 'like', emoji: '👍', label: 'Like' },
   { id: 'dislike', emoji: '👎', label: 'Dislike' },
   { id: 'love', emoji: '❤️', label: 'Love' },
