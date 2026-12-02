@@ -69,9 +69,10 @@ export interface Conversation {
  * skip: stands in for a message that was never delivered and was purged (keeps the sequence gap-free).
  * edit: new text for one of the author's own text messages (latest wins).
  * voice: a voice call started in this chat (body: the call's room code).
+ * poll: a question with 2–12 options (groups); poll-vote: my current choices on a poll (latest wins).
  * hug / slap / knock: full-screen gestures. spotlight: a message shown at the top of the chat for a while. meter: like/dislike totals. promise / promise-reply: a promise request and its Yes / No / cancel answer.
  */
-export type EventKind = 'text' | 'image' | 'file' | 'location' | 'gif' | 'op' | 'react' | 'delete' | 'mood' | 'skip' | 'hug' | 'slap' | 'promise' | 'promise-reply' | 'meter' | 'voice' | 'edit' | 'knock' | 'spotlight' | 'pet' | 'pet-act';
+export type EventKind = 'text' | 'image' | 'file' | 'location' | 'gif' | 'op' | 'react' | 'delete' | 'mood' | 'skip' | 'hug' | 'slap' | 'promise' | 'promise-reply' | 'meter' | 'voice' | 'edit' | 'knock' | 'spotlight' | 'pet' | 'pet-act' | 'poll' | 'poll-vote';
 
 /** Full-screen gestures between two people. */
 export type Gesture = 'hug' | 'slap' | 'knock';

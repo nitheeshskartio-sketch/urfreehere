@@ -2,6 +2,7 @@ import { Ban, Check, CheckCheck, CheckSquare, CircleAlert, Copy, Eye, EyeOff, El
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
+import { PollCard } from './Poll';
 import { VoiceCard } from './VoiceCall';
 import { useEngine, useFileUrl } from '../hooks';
 import type { ViewOnceSnapshot } from '../lib/engine';
@@ -49,7 +50,7 @@ export function Message({
   const profile = e.profileOf(event.author);
 
   const copy = () => {
-    const value = event.kind === 'text' ? text : event.kind === 'promise' ? String(body.text) : event.kind === 'location' ? `${(body as unknown as LocationBody).lat}, ${(body as unknown as LocationBody).lng}` : sanitizeName(body.name);
+    const value = event.kind === 'text' ? text : event.kind === 'promise' ? String(body.text) : event.kind === 'poll' ? [String(body.q), ...((body.options as string[]) ?? []).map((o) => `• ${o}`)].join('\n') : event.kind === 'location' ? `${(body as unknown as LocationBody).lat}, ${(body as unknown as LocationBody).lng}` : sanitizeName(body.name);
     void navigator.clipboard?.writeText(value).then(() => e.toast('Copied', 'success'), () => e.toast("Couldn't copy", 'error'));
   };
 
@@ -77,7 +78,7 @@ export function Message({
   const react = (r: Reaction) => void e.react(event, r);
   const gestureKind = event.kind === 'hug' || event.kind === 'slap' || event.kind === 'knock';
   const noCopy = event.kind === 'image' || event.kind === 'gif' || gestureKind || event.kind === 'voice' || viewOnce || (secret && !revealed) || revoked;
-  const noForward = revoked || viewOnce || secret || gestureKind || event.kind === 'voice' || event.kind === 'promise';
+  const noForward = revoked || viewOnce || secret || gestureKind || event.kind === 'voice' || event.kind === 'promise' || event.kind === 'poll';
   const menuItems = [
     { label: 'Reply', icon: Reply, onSelect: () => onReply(event), hidden: revoked },
     { label: 'Edit', icon: Pencil, onSelect: () => setEditing(true), hidden: !e.canEdit(event) },
@@ -187,6 +188,7 @@ export function Message({
               {event.kind === 'location' && <LocationContent body={body as unknown as LocationBody} />}
               {event.kind === 'gif' && <GifContent body={body as unknown as GifBody} />}
               {event.kind === 'promise' && <PromiseCard event={event} mine={mine} />}
+              {event.kind === 'poll' && <PollCard event={event} />}
               {event.kind === 'voice' && <VoiceCard event={event} mine={mine} />}
               {gestureKind && (
                 <GestureCard kind={event.kind as 'hug' | 'slap' | 'knock'} mine={mine} onReplay={() => window.dispatchEvent(new CustomEvent('urchat:hug-replay', { detail: event.id }))} />

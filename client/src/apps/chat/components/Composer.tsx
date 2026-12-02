@@ -1,4 +1,4 @@
-import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen, Users } from 'lucide-react';
+import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageIcon, MapPin, Paperclip, SendHorizontal, Smile, X, DoorOpen, Users, BarChart3 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
@@ -7,6 +7,7 @@ import type { SendMode, StoredEvent } from '../lib/types';
 import { AttachmentPreview, type PendingAttachment } from './AttachmentPreview';
 import { ExpressionPicker } from './ExpressionPicker';
 import { LocationPicker } from './LocationPicker';
+import { CreatePollDialog } from './Poll';
 import { Menu } from '../../../ui/Menu';
 
 export function Composer({
@@ -48,6 +49,7 @@ export function Composer({
     };
   }, [sendMenu]);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
@@ -328,6 +330,7 @@ export function Composer({
                 { label: 'Photos', icon: ImageIcon, onSelect: () => imageInput.current?.click() },
                 { label: 'Document', icon: FileText, onSelect: () => docInput.current?.click() },
                 { label: 'Location', icon: MapPin, onSelect: () => setLocationOpen(true) },
+                { label: 'Poll', icon: BarChart3, hidden: !isGroup, onSelect: () => setPollOpen(true) },
                 { label: 'Virtual hug', icon: Heart, hidden: !twoPerson || !onGesture, onSelect: () => onGesture?.('hug') },
                 { label: 'Virtual slap', icon: Hand, hidden: !twoPerson || !onGesture, onSelect: () => onGesture?.('slap') },
                 { label: 'Knock knock', icon: DoorOpen, hidden: !twoPerson || !onGesture, onSelect: () => onGesture?.('knock') },
@@ -470,6 +473,7 @@ export function Composer({
         }}
       />
       {pending && <AttachmentPreview pending={pending} initialMode={mode} onCancel={() => setPending(null)} onSend={sendPending} />}
+      {pollOpen && <CreatePollDialog conv={convId} onClose={() => setPollOpen(false)} />}
       {locationOpen && (
         <LocationPicker
           initialMode={mode}

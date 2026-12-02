@@ -347,3 +347,9 @@ When an account has been missing from the account directory for 24 hours (delete
 ## Auto-delete switch (admin)
 
 **Admin console → Controls → Auto-delete messages after 3 days** (on by default). When it's off, every app keeps its messages: nothing is removed after 3 days, and the "Messages disappear 3 days after they're sent" note is hidden. Apps read the setting (`messageExpiry` in `/api/site`) at start and every 30 minutes and remember the last value for offline starts. Turning it back on removes everything older than 3 days on the next check. Messages that already expired can't come back: their content was erased from every device.
+
+## Polls (groups)
+
+In a group, **+ → Poll** creates a poll: a question, 2–12 different options (typing in the last option adds another box) and **Allow multiple answers**. In the chat it shows each option with a circle (a square for multiple answers), the voters' pictures, the count and a bar. Tap an option to vote, tap another to change, tap your choice again to take your vote back; with multiple answers each tap adds or removes that option. **View votes** lists who chose what and how many of the group voted.
+
+A poll is a signed `poll` message (`{ q, options, multi? }`, groups only); a vote is a signed `poll-vote` event (`{ target, choices }`), and each person's latest vote counts. Only current members' votes are counted. Polls expire with other messages, can be copied (question and options) but not forwarded.

@@ -109,7 +109,7 @@ const PURGE_AFTER_MISSING_MS = 24 * 60 * 60 * 1000;
 
 /** Real messages (not group operations, reactions or deletions). */
 export function isMessage(e: { kind: EventKind }) {
-  return e.kind !== 'op' && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act';
+  return e.kind !== 'op' && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act' && e.kind !== 'poll-vote';
 }
 
 /** Applies text size, spacing and clock settings to the page. */
@@ -132,6 +132,9 @@ function sameBytes(a: Uint8Array, b: Uint8Array) {
 
 /** Messages are removed from every device this long after they were sent. */
 export const MESSAGE_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000;
+export const POLL_MAX_Q = 300;
+export const POLL_MAX_OPTIONS = 12;
+export const POLL_MAX_OPTION = 100;
 const SITE_BASE: string = import.meta.env.VITE_SIGNALING_URL || '';
 
 /** Sorted, de-duplicated numbers as inclusive ranges: [1,2,3,7] -> [[1,3],[7,7]]. */
@@ -248,6 +251,23 @@ function validEvent(e: unknown): e is ChatEvent {
       return Object.keys(b).length === 0;
     case 'knock':
       return x.conv.startsWith('dm:') && Object.keys(b).length === 0;
+    case 'poll':
+      return (
+        x.conv.startsWith('g:') &&
+        typeof b.q === 'string' && b.q.trim().length > 0 && b.q.length <= POLL_MAX_Q &&
+        Array.isArray(b.options) && b.options.length >= 2 && b.options.length <= POLL_MAX_OPTIONS &&
+        b.options.every((o) => typeof o === 'string' && o.trim().length > 0 && o.length <= POLL_MAX_OPTION) &&
+        (b.multi === undefined || typeof b.multi === 'boolean')
+      );
+    case 'poll-vote':
+      return (
+        x.conv.startsWith('g:') &&
+        typeof b.target === 'string' && b.target.length <= 64 &&
+        Array.isArray(b.choices) && b.choices.length <= POLL_MAX_OPTIONS &&
+        b.choices.every((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) < POLL_MAX_OPTIONS) &&
+        new Set(b.choices).size === b.choices.length &&
+        Object.keys(b).length === 2
+      );
     case 'pet':
       return x.conv.startsWith('dm:') && (PET_TYPES as readonly unknown[]).includes(b.type) && Object.keys(b).length === 1;
     case 'pet-act':
@@ -378,6 +398,8 @@ export class ChatEngine {
   typing = new Map<ConvId, Map<UserId, number>>();
   /** Who has this chat open right now (from their "here" pings), until when. */
   here = new Map<ConvId, Map<UserId, number>>();
+  /** Poll votes: poll id → voter → their current choices (latest wins). */
+  pollVotes = new Map<string, Map<UserId, { choices: number[]; ts: number }>>();
   /** The shared pet per direct chat (latest choice wins), and what both people did with it. */
   pets = new Map<ConvId, { type: PetType; author: UserId; ts: number; since: number }>();
   petActs = new Map<ConvId, PetActEvent[]>();
@@ -927,6 +949,11 @@ export class ChatEngine {
       const list = m.get(e.author) ?? [];
       list.push({ likes: Number(b.likes), dislikes: Number(b.dislikes), ts: e.ts });
       m.set(e.author, list);
+    } else if (e.kind === 'poll-vote' && !e.local.deleted && !e.local.expired) {
+      let m = this.pollVotes.get(String(b.target));
+      if (!m) this.pollVotes.set(String(b.target), (m = new Map()));
+      const cur = m.get(e.author);
+      if (!cur || cur.ts <= e.ts) m.set(e.author, { choices: (b.choices as number[]).slice(), ts: e.ts });
     } else if (e.kind === 'pet' && !e.local.deleted) {
       const cur = this.pets.get(e.conv);
       if (!cur || cur.ts <= e.ts) this.pets.set(e.conv, { type: b.type as PetType, author: e.author, ts: e.ts, since: cur?.since ?? e.ts });
@@ -989,7 +1016,7 @@ export class ChatEngine {
   eventsOf(conv: ConvId): StoredEvent[] {
     const c = this.convs.get(conv);
     const cut = Math.max(c?.clearedBefore ?? 0, this.historyStart);
-    return (this.events.get(conv) ?? []).filter((e) => !e.local.deleted && !e.local.expired && e.ts > cut && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act');
+    return (this.events.get(conv) ?? []).filter((e) => !e.local.deleted && !e.local.expired && e.ts > cut && e.kind !== 'react' && e.kind !== 'delete' && e.kind !== 'mood' && e.kind !== 'skip' && e.kind !== 'promise-reply' && e.kind !== 'meter' && e.kind !== 'edit' && e.kind !== 'spotlight' && e.kind !== 'pet' && e.kind !== 'pet-act' && e.kind !== 'poll-vote');
   }
 
   event(id: string | null | undefined): StoredEvent | undefined {
@@ -1113,6 +1140,8 @@ export class ChatEngine {
         return '📞 Voice call';
       case 'promise':
         return `🤞 Promise: ${String(b.text)}`;
+      case 'poll':
+        return `📊 Poll: ${String(b.q)}`;
       case 'op':
         return this.describeOp(e);
       default:
@@ -2409,6 +2438,58 @@ export class ChatEngine {
   hereIn(conv: ConvId): UserId[] {
     const now = Date.now();
     return [...(this.here.get(conv) ?? [])].filter(([u, until]) => until > now && this.peerStatus(u) !== 'offline').map(([u]) => u);
+  }
+
+  // --------------------------------------------------------------- polls
+
+  async sendPoll(conv: ConvId, q: string, options: string[], multi: boolean) {
+    if (!conv.startsWith('g:')) return;
+    const err = this.canPost(conv);
+    if (err) return this.toast(err, 'error');
+    const opts = options.map((o) => o.trim().slice(0, POLL_MAX_OPTION)).filter(Boolean).slice(0, POLL_MAX_OPTIONS);
+    const question = q.trim().slice(0, POLL_MAX_Q);
+    if (!question || opts.length < 2) return this.toast('A poll needs a question and at least 2 options.', 'error');
+    await this.publish(await this.makeEvent(conv, 'poll', { q: question, options: opts, ...(multi ? { multi: true } : {}) }));
+  }
+
+  /** Votes per option, who voted for what, and my own choices. Only people in the group count. */
+  pollResults(poll: StoredEvent): { counts: number[]; voters: UserId[][]; mine: number[]; total: number } {
+    const n = Array.isArray(poll.body.options) ? (poll.body.options as unknown[]).length : 0;
+    const multi = poll.body.multi === true;
+    const counts = Array.from({ length: n }, () => 0);
+    const voters: UserId[][] = Array.from({ length: n }, () => []);
+    const members = new Set(this.participants(poll.conv));
+    let mine: number[] = [];
+    let total = 0;
+    for (const [u, v] of this.pollVotes.get(poll.id) ?? []) {
+      if (!members.has(u)) continue;
+      const choices = v.choices.filter((c) => c < n).slice(0, multi ? n : 1);
+      if (!choices.length) continue;
+      total++;
+      if (u === this.me) mine = choices;
+      for (const c of choices) {
+        counts[c]++;
+        voters[c].push(u);
+      }
+    }
+    return { counts, voters, mine, total };
+  }
+
+  /** Tap an option: pick it (single choice), add or remove it (multiple), or tap your pick again to take your vote back. */
+  async votePoll(poll: StoredEvent, option: number) {
+    if (poll.kind !== 'poll' || poll.local.revoked) return;
+    const err = this.canPost(poll.conv);
+    if (err) return this.toast(err, 'error');
+    const mine = this.pollResults(poll).mine;
+    const choices =
+      poll.body.multi === true
+        ? mine.includes(option)
+          ? mine.filter((c) => c !== option)
+          : [...mine, option].sort((a, b) => a - b)
+        : mine.includes(option)
+          ? []
+          : [option];
+    await this.publish(await this.makeEvent(poll.conv, 'poll-vote', { target: poll.id, choices }));
   }
 
   // --------------------------------------------------------- shared pet
