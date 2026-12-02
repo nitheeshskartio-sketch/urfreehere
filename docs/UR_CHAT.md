@@ -353,3 +353,9 @@ When an account has been missing from the account directory for 24 hours (delete
 In a group, **+ → Poll** creates a poll: a question, 2–12 different options (typing in the last option adds another box) and **Allow multiple answers**. In the chat it shows each option with a circle (a square for multiple answers), the voters' pictures, the count and a bar. Tap an option to vote, tap another to change, tap your choice again to take your vote back; with multiple answers each tap adds or removes that option. **View votes** lists who chose what and how many of the group voted.
 
 A poll is a signed `poll` message (`{ q, options, multi? }`, groups only); a vote is a signed `poll-vote` event (`{ target, choices }`), and each person's latest vote counts. Only current members' votes are counted. Polls expire with other messages, can be copied (question and options) but not forwarded.
+
+## Right-click menus
+
+Right-click a chat in the list for its actions (Pin, Mute…, Archive, Leave group or Delete…), and right-click a message for its actions with quick reactions on top (Reply, Edit, Copy, Forward, Spotlight, Select, Read by, Delete…). The menu opens at the pointer, stays on screen, and closes on click-away, Esc, scroll or resize; ↑/↓ move between items. These are the same actions as the ⋮ menus.
+
+The chat app never shows the browser's own right-click menu (so no "Inspect" there), and blocks the usual developer-tools shortcuts (F12, Ctrl/⌘+Shift+I/J/C, ⌘+⌥+I/J/C, Ctrl/⌘+U). This only deters casual inspection: the browser's own menu can still open developer tools, and no website can prevent that. Copy and paste with the keyboard work as usual.

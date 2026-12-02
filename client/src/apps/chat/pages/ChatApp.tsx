@@ -39,6 +39,33 @@ const convPath = (id: string) => `/chat/c/${encodeURIComponent(id)}`;
 export default function ChatApp({ path }: { path: string }) {
   const e = useEngine();
   const season = useSeason(e.settings.seasonal !== false);
+
+  // No browser right-click menu (and so no "Inspect") anywhere in the chat app:
+  // right-click opens the app's own actions instead. The usual developer-tools
+  // shortcuts are blocked too. (The browser's own menu can still open them;
+  // no website can prevent that.)
+  useEffect(() => {
+    const noMenu = (ev: MouseEvent) => ev.preventDefault();
+    const noDevKeys = (ev: KeyboardEvent) => {
+      const k = ev.key.toUpperCase();
+      const mod = ev.ctrlKey || ev.metaKey;
+      if (
+        ev.key === 'F12' ||
+        (mod && ev.shiftKey && (k === 'I' || k === 'J' || k === 'C')) ||
+        (ev.metaKey && ev.altKey && (k === 'I' || k === 'J' || k === 'C' || ev.code === 'KeyI' || ev.code === 'KeyJ' || ev.code === 'KeyC')) ||
+        (mod && !ev.shiftKey && k === 'U')
+      ) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    };
+    document.addEventListener('contextmenu', noMenu);
+    window.addEventListener('keydown', noDevKeys, true);
+    return () => {
+      document.removeEventListener('contextmenu', noMenu);
+      window.removeEventListener('keydown', noDevKeys, true);
+    };
+  }, []);
   const route = parseRoute(path);
   const desktop = useMediaQuery('(min-width: 768px)');
   const wide = useMediaQuery('(min-width: 1280px)');

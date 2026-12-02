@@ -13,6 +13,7 @@ import { clockTime } from '../lib/time';
 import { REACTIONS, type FileBody, type GifBody, type LocationBody, type Reaction, type StoredEvent } from '../lib/types';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { Menu } from '../../../ui/Menu';
+import { useContextMenu } from '../../../ui/ContextMenu';
 import { Modal } from '../../../ui/Modal';
 import { Ticks } from './Ticks';
 
@@ -97,6 +98,31 @@ export function Message({
     { label: 'Delete for me', icon: Trash2, danger: true, onSelect: deleteMe },
   ];
 
+  // Right-click: the message's actions, with quick reactions on top.
+  const ctx = useContextMenu(
+    () => menuItems,
+    revoked
+      ? undefined
+      : (close) => (
+          <div className="flex items-center justify-between gap-0.5">
+            {REACTIONS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  close();
+                  react(r.id);
+                }}
+                className={`grid size-8 place-items-center rounded-md text-[17px] leading-none transition-transform hover:scale-110 hover:bg-surface ${reactions.mine === r.id ? 'bg-accent-soft' : ''}`}
+                aria-label={reactions.mine === r.id ? `Remove ${r.label} reaction` : `React with ${r.label}`}
+                title={r.label}
+              >
+                {r.emoji}
+              </button>
+            ))}
+          </div>
+        ),
+  );
   const stuck = mine && !revoked && e.isStuck(event);
   // @mentions: coloured in the text; a message that mentions me is highlighted.
   const mention = event.kind === 'text' ? e.mentionsOf(event) : null;
@@ -121,7 +147,9 @@ export function Message({
       }
       role={selecting ? 'checkbox' : undefined}
       aria-checked={selecting ? selected : undefined}
+      onContextMenu={selecting ? undefined : ctx.onContextMenu}
     >
+      {ctx.menu}
       {selecting && (
         <span className={`mt-1 grid size-5 shrink-0 self-center place-items-center rounded-full border-2 ${selected ? 'border-accent bg-accent text-white' : 'border-line-strong bg-panel'} ${mine ? 'mr-auto' : ''}`} aria-hidden>
           {selected && <Check className="size-3" strokeWidth={3} />}

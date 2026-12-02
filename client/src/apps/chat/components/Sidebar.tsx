@@ -26,7 +26,8 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../ui/Button';
 import { Avatar } from '../../../ui/avatar/Avatar';
-import { Menu } from '../../../ui/Menu';
+import { Menu, type MenuItem } from '../../../ui/Menu';
+import { useContextMenu } from '../../../ui/ContextMenu';
 import { MoodBadge } from './Mood';
 import { deleteChatPrompt } from './deleteChat';
 import { useEngine } from '../hooks';
@@ -338,8 +339,43 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
     );
   } else preview = self ? 'Notes, links and files for yourself' : conv.type === 'dm' ? 'No messages yet' : '';
 
+  // The same actions in the ⋮ menu and on right-click.
+  const rowItems = (): MenuItem[] => [
+    { label: conv.pinned ? 'Unpin' : 'Pin', icon: conv.pinned ? PinOff : Pin, onSelect: () => e.updateConv(conv.id, { pinned: !conv.pinned }) },
+    { label: conv.muted ? 'Unmute' : 'Mute…', icon: BellOff, hidden: self, onSelect: () => (conv.muted ? e.updateConv(conv.id, { muted: false }) : setMuting(true)) },
+    {
+      label: conv.archived ? 'Unarchive' : 'Archive',
+      icon: conv.archived ? ArchiveRestore : Archive,
+      onSelect: () => e.updateConv(conv.id, { archived: !conv.archived }),
+    },
+    {
+      label: 'Leave group',
+      icon: LogOut,
+      danger: true,
+      hidden: !activeGroup,
+      onSelect: () =>
+        window.confirm(e.isLastMember(conv.groupId!) ? `You're the last one in "${title}". Leaving deletes the group.` : `Leave "${title}"?`) &&
+        void e.leaveGroup(conv.groupId!).catch((err: Error) => e.toast(err.message, 'error')),
+    },
+    {
+      label: 'Delete chat history',
+      icon: Eraser,
+      danger: true,
+      hidden: activeGroup,
+      onSelect: () => window.confirm(`Delete all messages in "${title}" from this device?`) && void e.clearHistory(conv.id),
+    },
+    {
+      label: 'Delete chat',
+      icon: Trash2,
+      danger: true,
+      hidden: self || activeGroup,
+      onSelect: () => window.confirm(deleteChatPrompt(e, conv, title)) && void e.deleteChat(conv.id),
+    },
+  ];
+  const ctx = useContextMenu(rowItems);
+
   return (
-    <li className="group relative px-2 focus-within:z-30">
+    <li className="group relative px-2 focus-within:z-30" onContextMenu={ctx.onContextMenu}>
       <button
         type="button"
         onClick={onOpen}
@@ -374,42 +410,12 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
           <Menu
             label={`Options for ${title}`}
             trigger={<EllipsisVertical className="size-4" />}
-            items={[
-              { label: conv.pinned ? 'Unpin' : 'Pin', icon: conv.pinned ? PinOff : Pin, onSelect: () => e.updateConv(conv.id, { pinned: !conv.pinned }) },
-              { label: conv.muted ? 'Unmute' : 'Mute…', icon: BellOff, hidden: self, onSelect: () => (conv.muted ? e.updateConv(conv.id, { muted: false }) : setMuting(true)) },
-              {
-                label: conv.archived ? 'Unarchive' : 'Archive',
-                icon: conv.archived ? ArchiveRestore : Archive,
-                onSelect: () => e.updateConv(conv.id, { archived: !conv.archived }),
-              },
-              {
-                label: 'Leave group',
-                icon: LogOut,
-                danger: true,
-                hidden: !activeGroup,
-                onSelect: () =>
-                  window.confirm(e.isLastMember(conv.groupId!) ? `You're the last one in "${title}". Leaving deletes the group.` : `Leave "${title}"?`) &&
-                  void e.leaveGroup(conv.groupId!).catch((err: Error) => e.toast(err.message, 'error')),
-              },
-              {
-                label: 'Delete chat history',
-                icon: Eraser,
-                danger: true,
-                hidden: activeGroup,
-                onSelect: () => window.confirm(`Delete all messages in "${title}" from this device?`) && void e.clearHistory(conv.id),
-              },
-              {
-                label: 'Delete chat',
-                icon: Trash2,
-                danger: true,
-                hidden: self || activeGroup,
-                onSelect: () => window.confirm(deleteChatPrompt(e, conv, title)) && void e.deleteChat(conv.id),
-              },
-            ]}
+            items={rowItems()}
           />
         </div>
       </div>
       {muting && <MuteDialog conv={conv.id} onClose={() => setMuting(false)} />}
+      {ctx.menu}
     </li>
   );
 }
