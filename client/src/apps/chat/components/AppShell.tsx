@@ -1,4 +1,4 @@
-import { MessageSquare, Search, Settings, X } from 'lucide-react';
+import { Bell, BellOff, MessageSquare, Search, Settings, X } from 'lucide-react';
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { AdminLoginDialog } from '../../../admin/AdminLogin';
 import { navigate } from '../../../lib/router';
@@ -9,8 +9,44 @@ import { ThemeToggle } from '../../../ui/ThemeToggle';
 import { InstallButton } from '../../../ui/InstallButton';
 import { CoffeeButton } from '../../../site/coffee/CoffeeButton';
 import { useEngine } from '../hooks';
+import { enableDesktopNotifications, notificationPermission } from '../lib/notify';
 import { APP_VERSION } from '../../../version';
 import type { SeasonInfo } from '../../../site/season';
+
+/** Desktop notifications on / off, next to the coffee button. */
+function NotifyBell() {
+  const e = useEngine();
+  const [busy, setBusy] = useState(false);
+  const perm = notificationPermission();
+  if (perm === 'unsupported') return null;
+  const on = e.settings.desktopNotifications && perm === 'granted';
+  const toggle = async () => {
+    if (on) {
+      await e.updateSettings({ desktopNotifications: false });
+      return e.toast('Desktop notifications off');
+    }
+    if (perm === 'denied') return e.toast("Notifications are blocked. Allow them for this site in your browser's settings.", 'error');
+    setBusy(true);
+    const r = await enableDesktopNotifications(e);
+    setBusy(false);
+    if (r === 'denied') e.toast("Notifications are blocked. Allow them in your browser's site settings.", 'error');
+    else if (e.settings.desktopNotifications) e.toast('Desktop notifications on', 'success');
+  };
+  const label = on ? 'Desktop notifications are on. Click to turn off' : perm === 'denied' ? 'Notifications are blocked in this browser' : 'Turn on desktop notifications';
+  return (
+    <button
+      type="button"
+      onClick={() => void toggle()}
+      disabled={busy}
+      className={`relative rounded-md p-2 transition-colors hover:bg-subtle ${on ? 'text-accent' : 'text-muted hover:text-ink'}`}
+      aria-label={label}
+      aria-pressed={on}
+      title={label}
+    >
+      {on ? <Bell className="size-[18px]" fill="currentColor" /> : <BellOff className="size-[18px]" />}
+    </button>
+  );
+}
 
 /** Teams-style title bar: product name, search, theme switch and your profile. */
 export function TopBar({ query, onQuery, onProfile, season }: { query: string; onQuery: (q: string) => void; onProfile: () => void; season?: SeasonInfo | null }) {
@@ -76,6 +112,7 @@ export function TopBar({ query, onQuery, onProfile, season }: { query: string; o
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
         <InstallButton compact />
+        <NotifyBell />
         <CoffeeButton />
         <ThemeToggle />
         <button type="button" onClick={onProfile} className="rounded-full p-0.5 hover:bg-subtle" aria-label={`Profile and settings (${status})`} title={`${me.name} · ${status}`}>

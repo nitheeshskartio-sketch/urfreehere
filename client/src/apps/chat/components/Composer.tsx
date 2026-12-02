@@ -58,10 +58,9 @@ export function Composer({
   const imageInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
 
-  // Keep a draft per conversation.
-  const drafts = useRef(new Map<string, string>());
+  // A draft per conversation, kept by the engine (the chat list shows "Draft:", and it survives a reload).
   useEffect(() => {
-    setText(drafts.current.get(convId) ?? '');
+    setText(e.draftOf(convId));
     setEmojiOpen(false);
     area.current?.focus({ preventScroll: true });
   }, [convId]);
@@ -91,7 +90,7 @@ export function Composer({
 
   const update = (v: string) => {
     setText(v);
-    drafts.current.set(convId, v);
+    e.setDraft(convId, v);
     if (v.trim()) e.sendTyping(convId);
   };
 

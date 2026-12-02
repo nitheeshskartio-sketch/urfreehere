@@ -1,4 +1,4 @@
-import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, Smile, Star, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
@@ -102,6 +102,13 @@ export function Message({
     { label: 'Forward', icon: Forward, onSelect: () => actions?.onForward([event.id]), hidden: !actions || noForward },
     { label: 'Spotlight', icon: Sparkles, onSelect: () => actions?.onSpotlight(event), hidden: !actions?.canSpotlight || revoked || viewOnce || secret },
     { label: 'Select', icon: CheckSquare, onSelect: () => actions?.onSelect(event.id), hidden: !actions },
+    {
+      label: e.isStarred(event.id) ? 'Unstar' : 'Star',
+      icon: Star,
+      hidden: revoked || viewOnce || secret,
+      onSelect: () => void (e.isStarred(event.id) ? e.unstar(event.id) : e.star(event)),
+    },
+    { label: 'Save sticker', icon: Smile, hidden: mine || revoked || !sticker, onSelect: () => void e.saveStickerFrom(event) },
     { label: 'Read by', icon: CheckCheck, onSelect: () => setReadBy(true), hidden: !mine || !event.conv.startsWith('g:') || revoked },
     {
       label: `Delete for everyone (${Math.ceil(windowLeft / 1000)}s)`,
@@ -294,6 +301,7 @@ export function Message({
               <Menu label="Message options" align="right" trigger={<EllipsisVertical className="size-4" />} items={menuItems} />
             </div>
           </div>
+          {e.isStarred(event.id) && <Star className="mb-1 size-3 shrink-0 fill-warning text-warning" aria-label="Starred" />}
           {mine && <Ticks status={e.deliveryOf(event)} className="mb-0.5 shrink-0" />}
           {/* Touch devices: actions via the same menu, without hover */}
           <div className={selecting ? 'hidden' : 'hidden [@media(pointer:coarse)]:block'}>

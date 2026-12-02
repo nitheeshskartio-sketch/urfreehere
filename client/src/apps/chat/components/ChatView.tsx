@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowDown,
+  ArrowUp,
   ChevronDown,
   ChevronUp,
   Search,
@@ -55,7 +56,7 @@ import { setPetView } from '../lib/pet';
 import { openCall, useCall } from './VoiceCall';
 import type { Gesture } from '../lib/types';
 import { PromiseBar } from './Promise';
-import { emitBlast } from '../lib/engine';
+import { emitBlast, isMessage } from '../lib/engine';
 
 
 /** Messages drawn per page; older ones load as you scroll up. */
@@ -86,6 +87,16 @@ export function ChatView({
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [forwardIds, setForwardIds] = useState<string[] | null>(null);
   const [spotlightFor, setSpotlightFor] = useState<StoredEvent | null>(null);
+  // "N unread messages": noted the moment the chat opens (before it's marked read).
+  const [unreadMark, setUnreadMark] = useState<{ conv: string; id: string; count: number } | null>(null);
+  const [unreadAbove, setUnreadAbove] = useState(false);
+  useLayoutEffect(() => {
+    setUnreadAbove(false);
+    if (!conv.unread) return setUnreadMark(null);
+    const incoming = events.filter((x) => x.author !== e.me && isMessage(x));
+    const first = incoming[Math.max(0, incoming.length - conv.unread)];
+    setUnreadMark(first ? { conv: conv.id, id: first.id, count: Math.min(conv.unread, incoming.length) } : null);
+  }, [conv.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [search, setSearch] = useState<{ q: string; i: number } | null>(null);
   useEffect(() => setSearch(null), [conv.id]);
   const locked = e.isLocked(conv.id);
@@ -153,6 +164,14 @@ export function ChatView({
     atBottom.current = true;
     return () => e.setActive(null);
   }, [conv.id, e]);
+  // "Go to message" from Starred messages: scroll to it once the chat has drawn.
+  useEffect(() => {
+    const p = e.pendingJump;
+    if (p?.conv !== conv.id) return;
+    e.pendingJump = null;
+    const t = window.setTimeout(() => jumpRef.current(p.id), 250);
+    return () => window.clearTimeout(t);
+  }, [conv.id, e]);
   // "Reply privately" from a group: quote that message here.
   useEffect(() => {
     const p = e.pendingReply;
@@ -202,6 +221,9 @@ export function ChatView({
 
   const onScroll = () => {
     const el = scroller.current!;
+    // Is the "unread messages" line above what's on screen?
+    const line = document.getElementById('unread-divider');
+    setUnreadAbove(!!line && line.getBoundingClientRect().bottom < el.getBoundingClientRect().top);
     // Near the top: draw the next older page.
     if (el.scrollTop < 300 && start > 0) loadOlder();
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -228,6 +250,28 @@ export function ChatView({
     setAnchor(events[Math.max(0, i - 5)].id);
     setPendingJump(id);
   };
+  const jumpRef = useRef(jumpTo);
+  jumpRef.current = jumpTo;
+
+  /** Scroll so the "unread messages" line is near the top (loading older messages if needed). */
+  const toUnread = (smooth = false) => {
+    if (!unreadMark) return;
+    const line = document.getElementById('unread-divider');
+    if (line) {
+      line.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+      atBottom.current = false;
+      return;
+    }
+    const i = events.findIndex((x) => x.id === unreadMark.id);
+    if (i >= 0 && i < start) setAnchor(events[Math.max(0, i - 5)].id);
+  };
+  const toUnreadRef = useRef(toUnread);
+  toUnreadRef.current = toUnread;
+  useEffect(() => {
+    if (!unreadMark || unreadMark.conv !== conv.id) return;
+    const t = window.setTimeout(() => toUnreadRef.current(), 60);
+    return () => window.clearTimeout(t);
+  }, [unreadMark, start]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pendingJump && flash(pendingJump)) setPendingJump(null);
   }, [pendingJump, start]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -574,10 +618,21 @@ export function ChatView({
           actions={actions}
           selected={selected}
           term={term.length >= 2 ? term : ''}
+          unread={unreadMark?.conv === conv.id ? unreadMark : null}
         />
       </div>
       )}
 
+      {unreadAbove && unreadMark && !locked && (
+        <button
+          type="button"
+          onClick={() => toUnread(true)}
+          className="absolute right-4 top-[72px] z-10 flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5 text-[12.5px] font-semibold text-accent shadow-pop hover:bg-surface"
+        >
+          <ArrowUp className="size-3.5" />
+          {unreadMark.count} unread
+        </button>
+      )}
       {showJump && !locked && (
         <button
           type="button"
@@ -742,8 +797,10 @@ function MessageList({
   actions,
   selected,
   term,
+  unread,
 }: {
   term: string;
+  unread: { id: string; count: number } | null;
   events: StoredEvent[];
   hasOlder: boolean;
   isGroup: boolean;
@@ -779,6 +836,16 @@ function MessageList({
       out.push(<SystemMessage key={ev.id} text={e.describeOp(ev)} />);
       prev = null;
       continue;
+    }
+    if (unread?.id === ev.id) {
+      out.push(
+        <div key="unread-divider" id="unread-divider" className="my-4 flex scroll-mt-4 items-center gap-3 text-[12px] font-semibold text-accent">
+          <span className="h-px flex-1 bg-accent/40" />
+          {unread.count} unread message{unread.count === 1 ? '' : 's'}
+          <span className="h-px flex-1 bg-accent/40" />
+        </div>,
+      );
+      prev = null;
     }
     const showSender = !prev || prev.author !== ev.author || ev.ts - prev.ts > 5 * 60_000;
     out.push(

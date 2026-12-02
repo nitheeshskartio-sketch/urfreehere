@@ -156,6 +156,26 @@ function stripEvent(e: StoredEvent): ChatEvent {
 }
 
 /** Plays the full-screen emoji animation (listened to by the chat app). */
+/** A starred message: its own copy, kept on this device after the original expires. */
+export interface StarredItem {
+  id: string;
+  conv: ConvId;
+  author: UserId;
+  ts: number;
+  kind: EventKind;
+  starredAt: number;
+  text?: string;
+  fileId?: string;
+  name?: string;
+  caption?: string;
+  voice?: boolean;
+  duration?: number;
+  sticker?: boolean;
+  missingFile?: boolean;
+  gif?: { url: string; width: number; height: number; sticker: boolean };
+  location?: { lat: number; lng: number; label?: string };
+}
+
 /** A "Send later" message waiting on this device. */
 export interface ScheduledMessage {
   id: string;
@@ -500,6 +520,13 @@ export class ChatEngine {
   /** conversation -> emoji each person set for it (latest wins) */
   private moods = new Map<ConvId, Map<UserId, { e: string | null; ts: number }>>();
   private missingSince = new Map<UserId, number>();
+  /** Text typed but not sent, per chat (this device only). */
+  private drafts = new Map<ConvId, string>();
+  private draftTimer: number | undefined;
+  /** Messages I starred, with their own copy of the content (kept after messages expire). */
+  starred: StarredItem[] = [];
+  /** A message to scroll to when its chat opens (from Starred messages). */
+  pendingJump: { conv: ConvId; id: string } | null = null;
   /** Stickers I made from my photos (data URLs, this device only, newest first). */
   myStickers: string[] = [];
   /** "Send later" messages waiting on this device (sent when due while the app is open). */
@@ -684,6 +711,8 @@ export class ChatEngine {
       this.expiryOn = (await db.get<boolean>('kv', 'expiryOn')) ?? true;
       this.scheduled = (await db.get<ScheduledMessage[]>('kv', 'scheduled')) ?? [];
       this.myStickers = (await db.get<string[]>('kv', 'myStickers')) ?? [];
+      this.starred = (await db.get<StarredItem[]>('kv', 'starred')) ?? [];
+      for (const [k, v] of Object.entries((await db.get<Record<string, string>>('kv', 'drafts')) ?? {})) if (v) this.drafts.set(k, v);
       for (const c of await db.getAll<Contact>('contacts')) this.contacts.set(c.userId, c);
       for (const c of await db.getAll<Conversation>('convs')) this.convs.set(c.id, c);
       for (const [k, v] of Object.entries((await db.get<Record<string, Profile>>('kv', 'profiles')) ?? {})) this.profiles.set(k, v);
@@ -2288,10 +2317,77 @@ export class ChatEngine {
     }
   }
 
+  // -------------------------------------------------------------- drafts
+
+  draftOf(conv: ConvId): string {
+    return this.drafts.get(conv) ?? '';
+  }
+
+  /** Keeps what's typed per chat; the chat list shows "Draft:" for it. Saved shortly after typing stops. */
+  setDraft(conv: ConvId, text: string) {
+    const had = !!this.drafts.get(conv)?.trim();
+    if (text) this.drafts.set(conv, text);
+    else this.drafts.delete(conv);
+    window.clearTimeout(this.draftTimer);
+    this.draftTimer = window.setTimeout(() => void db.put('kv', Object.fromEntries(this.drafts), 'drafts'), 800);
+    if (had !== !!text.trim()) this.notify();
+  }
+
+  // ------------------------------------------------------------- starred
+
+  isStarred(id: string) {
+    return this.starred.some((s) => s.id === id);
+  }
+
+  /** Stars a message: keeps a copy of it (and of its photo, voice message or file) on this device. */
+  async star(e: StoredEvent) {
+    if (this.isStarred(e.id) || e.local.revoked || !isMessage(e)) return;
+    const b = e.body as Record<string, unknown>;
+    if (b.viewOnce === true || b.secret === true) return this.toast("Secret and view-once messages can't be starred.");
+    const item: StarredItem = { id: e.id, conv: e.conv, author: e.author, ts: e.ts, kind: e.kind, starredAt: Date.now() };
+    if (e.kind === 'text') item.text = this.textOf(e);
+    else if (e.kind === 'image' || e.kind === 'file') {
+      Object.assign(item, { fileId: String(b.fileId), name: sanitizeName(b.name), caption: b.caption ? String(b.caption) : undefined, voice: b.voice === true, duration: typeof b.duration === 'number' ? b.duration : undefined, sticker: b.sticker === true });
+      const rec = await db.get<{ fileId: string; blob: Blob }>('files', String(b.fileId));
+      if (rec) await db.put('files', { fileId: `star:${b.fileId}`, blob: rec.blob });
+      else item.missingFile = true;
+    } else if (e.kind === 'gif') item.gif = { url: String(b.url), width: Number(b.width), height: Number(b.height), sticker: b.sticker === true };
+    else if (e.kind === 'location') item.location = { lat: Number(b.lat), lng: Number(b.lng), label: b.label ? String(b.label) : undefined };
+    else item.text = this.describe(e);
+    this.starred = [item, ...this.starred];
+    await db.put('kv', this.starred, 'starred');
+    this.toast('Starred', 'success');
+    this.notify();
+  }
+
+  async unstar(id: string) {
+    const item = this.starred.find((s) => s.id === id);
+    if (!item) return;
+    this.starred = this.starred.filter((s) => s.id !== id);
+    if (item.fileId) await db.delete('files', `star:${item.fileId}`).catch(() => {});
+    await db.put('kv', this.starred, 'starred');
+    this.notify();
+  }
+
+  /** The starred copy of a photo, voice message or file (an object URL; revoke when done). */
+  async starredFileUrl(item: StarredItem): Promise<string | null> {
+    if (!item.fileId) return null;
+    const rec = await db.get<{ fileId: string; blob: Blob }>('files', `star:${item.fileId}`);
+    if (!rec) return null;
+    const inline = item.kind === 'image' || item.voice;
+    return URL.createObjectURL(rec.blob.slice(0, rec.blob.size, inline ? mimeFor(item.name ?? '') : 'application/octet-stream'));
+  }
+
+  /** Is the original still in the chat (not expired, deleted or cleared)? */
+  canJumpTo(item: StarredItem) {
+    const e = this.byId.get(item.id);
+    return !!e && !e.local.deleted && !e.local.expired && !e.local.revoked && this.eventsOf(item.conv).some((x) => x.id === item.id);
+  }
+
   // ---------------------------------------------------------- my stickers
 
   async saveMySticker(dataUrl: string) {
-    if (!dataUrl.startsWith('data:image/')) return;
+    if (!dataUrl.startsWith('data:image/') && !dataUrl.startsWith('gif:')) return;
     this.myStickers = [dataUrl, ...this.myStickers.filter((s) => s !== dataUrl)].slice(0, 30);
     await db.put('kv', this.myStickers, 'myStickers');
     this.notify();
@@ -2303,10 +2399,38 @@ export class ChatEngine {
     this.notify();
   }
 
-  /** Sends one of my stickers: a small image shown without a bubble. */
+  /** Saves a sticker someone sent me to My stickers (photo stickers and GIF stickers). */
+  async saveStickerFrom(e: StoredEvent) {
+    const b = e.body as Record<string, unknown>;
+    if (b.sticker !== true) return;
+    if (e.kind === 'gif') {
+      await this.saveMySticker(`gif:${JSON.stringify({ id: b.id, url: b.url, width: b.width, height: b.height })}`);
+      return this.toast('Saved to My stickers', 'success');
+    }
+    const rec = await db.get<{ fileId: string; blob: Blob }>('files', String(b.fileId));
+    if (!rec) return this.toast("That sticker isn't on this device yet.", 'error');
+    const url = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(rec.blob.slice(0, rec.blob.size, mimeFor(String(b.name))));
+    });
+    await this.saveMySticker(url);
+    this.toast('Saved to My stickers', 'success');
+  }
+
+  /** Sends one of my stickers: a small image shown without a bubble (or a saved GIF sticker). */
   async sendMySticker(conv: ConvId, dataUrl: string, replyTo: string | null = null) {
     const err = this.canPost(conv) ?? this.promiseLockText(conv);
     if (err) return this.toast(err, 'error');
+    if (dataUrl.startsWith('gif:')) {
+      try {
+        const g = JSON.parse(dataUrl.slice(4)) as { id: string; url: string; width: number; height: number };
+        return void (await this.sendGif(conv, g, true, replyTo));
+      } catch {
+        return this.toast("Couldn't send the sticker.", 'error');
+      }
+    }
     try {
       // Decoded by hand: the page's security policy doesn't allow fetching data: URLs.
       const [head, b64] = dataUrl.split(',');
@@ -2368,7 +2492,9 @@ export class ChatEngine {
     const e = this.byFile.get(fileId);
     const type = e ? mimeFor(String((e.body as Record<string, unknown>).name)) : 'application/octet-stream';
     // Images display inline; everything else is handed to the browser as an opaque download.
-    const blob = e?.kind === 'image' ? rec.blob.slice(0, rec.blob.size, type) : rec.blob.slice(0, rec.blob.size, 'application/octet-stream');
+    // Voice messages keep their audio type so every browser can play them.
+    const inline = e?.kind === 'image' || (e?.body as Record<string, unknown> | undefined)?.voice === true;
+    const blob = inline ? rec.blob.slice(0, rec.blob.size, type) : rec.blob.slice(0, rec.blob.size, 'application/octet-stream');
     const url = URL.createObjectURL(blob);
     this.fileUrls.set(fileId, url);
     return url;

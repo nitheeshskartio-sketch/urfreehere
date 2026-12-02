@@ -22,6 +22,7 @@ import {
   WifiOff,
   X,
   Lock,
+  Star,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../ui/Button';
@@ -36,6 +37,7 @@ import type { Conversation } from '../lib/types';
 import { enableDesktopNotifications, notificationPermission } from '../lib/notify';
 import { Ticks } from './Ticks';
 import { MuteDialog, mutedUntilText } from './ChatExtras';
+import { StarredDialog } from './Starred';
 
 export type Dialog = 'new-chat' | 'new-group' | 'join' | 'scan' | 'settings' | 'sign-out' | null;
 
@@ -58,6 +60,7 @@ export function Sidebar({
   const e = useEngine();
   const [filter, setFilter] = useState<Filter>(null);
   const [view, setView] = useState<'chats' | 'archived' | 'requests'>('chats');
+  const [starredOpen, setStarredOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [askNotify, setAskNotify] = useState(
     () => notificationPermission() === 'default' && !e.settings.desktopNotifications && localStorage.getItem('urchat.notify-prompt') !== 'dismissed',
@@ -128,6 +131,7 @@ export function Sidebar({
           trigger={<EllipsisVertical className="size-[18px]" />}
           items={[
             { label: 'New group', icon: Users, onSelect: () => onDialog('new-group') },
+            { label: 'Starred messages', icon: Star, onSelect: () => setStarredOpen(true) },
             { label: 'Join a group', icon: KeyRound, onSelect: () => onDialog('join') },
             { label: 'Scan QR code', icon: QrCode, onSelect: () => onDialog('scan') },
             { label: 'Settings', icon: Settings, onSelect: () => onDialog('settings') },
@@ -255,6 +259,7 @@ export function Sidebar({
             ))
         )}
       </div>
+      {starredOpen && <StarredDialog onClose={() => setStarredOpen(false)} />}
     </div>
   );
 }
@@ -319,6 +324,13 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
       </span>
     );
   else if (typing.length) preview = <span className="text-accent">typing…</span>;
+  else if (!active && e.draftOf(conv.id).trim())
+    preview = (
+      <span className="truncate">
+        <span className="font-semibold text-danger">Draft: </span>
+        {e.draftOf(conv.id).replace(/\s+/g, ' ')}
+      </span>
+    );
   else if (conv.mentioned && conv.unread > 0)
     preview = (
       <span className="font-semibold text-accent">

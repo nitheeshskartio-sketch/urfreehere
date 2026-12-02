@@ -7,6 +7,16 @@ import { useEngine } from '../hooks';
 const OUT = 256; // sticker size in pixels
 const VIEW = 240; // editor size on screen
 
+/** A saved sticker's picture: a data URL, or a saved GIF sticker ("gif:{…}"). */
+function stickerSrc(s: string): string {
+  if (!s.startsWith('gif:')) return s;
+  try {
+    return String((JSON.parse(s.slice(4)) as { url: string }).url);
+  } catch {
+    return '';
+  }
+}
+
 /** "My stickers" in the Stickers tab: make one from a photo, send, or remove. */
 export function MyStickersRow({ onSend }: { onSend: (dataUrl: string) => void }) {
   const e = useEngine();
@@ -27,7 +37,7 @@ export function MyStickersRow({ onSend }: { onSend: (dataUrl: string) => void })
         {e.myStickers.map((s) => (
           <span key={s.slice(-40)} className="group/st relative shrink-0">
             <button type="button" onClick={() => onSend(s)} className="block size-14 rounded-lg hover:bg-subtle" aria-label="Send this sticker">
-              <img src={s} alt="" className="size-full object-contain p-0.5" draggable={false} />
+              <img src={stickerSrc(s)} alt="" className="size-full object-contain p-0.5" draggable={false} referrerPolicy="no-referrer" />
             </button>
             <button
               type="button"

@@ -391,3 +391,23 @@ Stickers tab → **My stickers** → **+**: pick a photo, drag and zoom to frame
 ## Link previews (opt-in)
 
 Settings → Privacy & data → **Link previews** (off by default). When it's on and you type a link, the Humble server reads that page's title, description, site name and picture (`link:preview`), your app shrinks the picture to 300 px, and the preview goes with your message; you can remove it before sending. The people you send it to don't fetch anything. The server only fetches public http(s) pages on ports 80/443: private, loopback, link-local and cloud-metadata addresses are refused when connecting (so a domain can't point back inside), at most 3 redirects, 5 s and 512 KB per page and 400 KB per picture; results are cached for 30 minutes and each person can ask for 30 previews per minute.
+
+## Starred messages
+
+**Star** a message from its menu (or right-click). A small star shows next to it, and **⋮ (chat list) → Starred messages** lists them all with who sent them, where and when, **Go to message** (while it's still in the chat) and **Unstar**. Each star keeps its own copy on this device (text, photo, voice message, file, GIF or location), so starred messages stay after the 3-day auto-delete removes the original. Secret and view-once messages can't be starred.
+
+## Saving stickers
+
+On a sticker someone sent you, **Save sticker** (message menu or right-click) adds it to your **My stickers**, both photo stickers and GIF stickers.
+
+## Notification bell
+
+The bell next to the coffee button turns desktop notifications on (filled, in the accent colour) or off; the first time, the browser asks for permission. If notifications are blocked in the browser, it says how to allow them.
+
+## Drafts
+
+Text you've typed but not sent stays in that chat's message box, and the chat list shows "**Draft:** …" for it (kept on this device, also after a reload).
+
+## Unread messages
+
+Opening a chat with unread messages shows a "N unread messages" line where they start and scrolls there; if you scroll away from it, an "↑ N unread" button jumps back.
