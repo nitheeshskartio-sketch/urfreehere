@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, classify } from '../lib/media';
+import { rememberEmoji, searchEmoji } from '../lib/emoji';
 import type { LinkPreview, SendMode, StoredEvent } from '../lib/types';
 import { AttachmentPreview, type PendingAttachment } from './AttachmentPreview';
 import { ExpressionPicker } from './ExpressionPicker';
@@ -117,8 +118,6 @@ export function Composer({
             .slice(0, 8),
         ]
       : [];
-  const mentionOpen = mentionOptions.length > 0;
-  useEffect(() => setMentionIdx(0), [mentionQuery, mentionAt]);
   const pickMention = (o: { id: string; label: string; everyone?: boolean }) => {
     const insert = `@${o.label} `;
     const next = text.slice(0, mentionAt) + insert + text.slice(caret);
@@ -128,6 +127,75 @@ export function Composer({
     setCaret(pos);
     placeCaret.current = pos;
   };
+
+  // ---- :emoji: shortcuts and /commands share the dropdown with @mentions.
+  const emojiMatch = /(?:^|\s):([a-z0-9_+-]{2,20})$/i.exec(text.slice(0, caret));
+  const emojiAt = emojiMatch ? caret - emojiMatch[1].length - 1 : -1;
+  const emojiOptions = emojiMatch && emojiAt !== mentionClosedAt ? searchEmoji(emojiMatch[1]).slice(0, 8) : [];
+  const cmdMatch = caret === text.length ? /^\/([a-z]{0,12})$/i.exec(text) : null;
+  const commands: { name: string; hint: string; arg?: boolean; ok: boolean; run: () => void }[] = [
+    { name: 'poll', hint: 'Create a poll', ok: isGroup, run: () => setPollOpen(true) },
+    { name: 'later', hint: 'Send a message later: /later your message', arg: true, ok: true, run: () => {} },
+    { name: 'hug', hint: 'Send a virtual hug', ok: !!twoPerson && !!onGesture, run: () => onGesture?.('hug') },
+    { name: 'slap', hint: 'Send a virtual slap', ok: !!twoPerson && !!onGesture, run: () => onGesture?.('slap') },
+    { name: 'knock', hint: 'Knock on their screen', ok: !!twoPerson && !!onGesture, run: () => onGesture?.('knock') },
+    { name: 'location', hint: 'Share a location', ok: true, run: () => setLocationOpen(true) },
+    { name: 'photo', hint: 'Send photos', ok: true, run: () => imageInput.current?.click() },
+    { name: 'file', hint: 'Send a document', ok: true, run: () => docInput.current?.click() },
+    { name: 'spoiler', hint: 'Send it hidden until tapped: /spoiler your message', arg: true, ok: true, run: () => {} },
+    { name: 'shrug', hint: 'Add ¯\\_(ツ)_/¯', arg: true, ok: true, run: () => {} },
+  ];
+  const cmdOptions = cmdMatch && mentionClosedAt !== -2 ? commands.filter((c) => c.ok && c.name.startsWith(cmdMatch[1].toLowerCase())) : [];
+  type Suggest = { key: string; main: React.ReactNode; sub?: string; lead: React.ReactNode; pick: () => void };
+  const suggestions: Suggest[] = cmdOptions.length
+    ? cmdOptions.map((c) => ({
+        key: `/${c.name}`,
+        main: `/${c.name}`,
+        sub: c.hint,
+        lead: <span className="grid size-7 place-items-center rounded-md bg-accent-soft text-[13px] font-bold text-accent">/</span>,
+        pick: () => {
+          if (c.arg) {
+            update(`/${c.name} `);
+            placeCaret.current = c.name.length + 2;
+          } else {
+            update('');
+            c.run();
+          }
+        },
+      }))
+    : emojiOptions.length
+      ? emojiOptions.map((em) => ({
+          key: em,
+          main: em,
+          lead: <span className="grid size-7 place-items-center text-[20px]">{em}</span>,
+          pick: () => {
+            const next = text.slice(0, emojiAt) + em + ' ' + text.slice(caret);
+            update(next);
+            rememberEmoji(em);
+            const pos = emojiAt + em.length + 1;
+            setCaret(pos);
+            placeCaret.current = pos;
+          },
+        }))
+      : mentionOptions.map((o) => ({
+          key: o.id,
+          main: o.everyone ? '@everyone' : o.label,
+          sub: o.everyone ? 'Notify everyone in this group' : o.tag,
+          lead: o.everyone ? (
+            <span className="grid size-7 place-items-center rounded-full bg-accent text-white">
+              <Users className="size-4" />
+            </span>
+          ) : (
+            <Avatar avatar={e.profileOf(o.id)?.avatar} name={o.label} seed={o.id} size={28} />
+          ),
+          pick: () => pickMention(o),
+        }));
+  const suggestOpen = suggestions.length > 0;
+  useEffect(() => {
+    if (!text) setMentionClosedAt(-1); // a cleared box offers suggestions again
+  }, [text]);
+  const suggestAnchor = cmdOptions.length ? -2 : emojiOptions.length ? emojiAt : mentionAt;
+  useEffect(() => setMentionIdx(0), [suggestions.length, suggestAnchor]);
 
   // Only the mentions still in the text count; @everyone can also be typed.
   const mentionPayload = () => {
@@ -167,6 +235,23 @@ export function Composer({
 
   const send = (as: SendMode = mode) => {
     if (!text.trim()) return;
+    // Commands with text: /later …, /spoiler …, /shrug …
+    const cmd = /^\/(later|spoiler|shrug)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+    if (cmd) {
+      const rest = (cmd[2] ?? '').trim();
+      const name = cmd[1].toLowerCase();
+      if (name === 'later') {
+        if (!rest) return e.toast('Type the message after /later, like: /later See you at 7');
+        update(rest);
+        return setLaterOpen(true);
+      }
+      const out = name === 'spoiler' ? (rest ? `||${rest}||` : '') : `${rest ? `${rest} ` : ''}¯\\_(ツ)_/¯`;
+      if (!out) return;
+      void e.sendText(convId, out, replyTo?.id ?? null, as, mentionPayload());
+      update('');
+      onCancelReply();
+      return;
+    }
     void e.sendText(convId, text, replyTo?.id ?? null, as, mentionPayload(), preview && firstUrl && firstUrl !== previewOff ? { ...preview, url: firstUrl } : null);
     setPreview(null);
     setPreviewOff(null);
@@ -177,21 +262,21 @@ export function Composer({
   };
 
   const onKey = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (mentionOpen) {
+    if (suggestOpen) {
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         ev.preventDefault();
-        const n = mentionOptions.length;
+        const n = suggestions.length;
         setMentionIdx((i) => (ev.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
         return;
       }
       if ((ev.key === 'Enter' || ev.key === 'Tab') && !ev.nativeEvent.isComposing) {
         ev.preventDefault();
-        pickMention(mentionOptions[Math.min(mentionIdx, mentionOptions.length - 1)]);
+        suggestions[Math.min(mentionIdx, suggestions.length - 1)].pick();
         return;
       }
       if (ev.key === 'Escape') {
         ev.preventDefault();
-        setMentionClosedAt(mentionAt);
+        setMentionClosedAt(suggestAnchor);
         return;
       }
     }
@@ -298,28 +383,21 @@ export function Composer({
             }} />
           </div>
         )}
-        {mentionOpen && (
-          <ul id="mention-list" role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-30 mb-1.5 max-h-72 w-[min(300px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel py-1 shadow-pop">
-            {mentionOptions.map((o, i) => (
-              <li key={o.id} role="option" aria-selected={i === mentionIdx}>
+        {suggestOpen && (
+          <ul id="mention-list" role="listbox" aria-label="Suggestions" className="absolute bottom-full left-0 z-30 mb-1.5 max-h-72 w-[min(320px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel py-1 shadow-pop">
+            {suggestions.map((o, i) => (
+              <li key={o.key} role="option" aria-selected={i === mentionIdx}>
                 <button
                   type="button"
                   onMouseDown={(ev) => ev.preventDefault()}
-                  onClick={() => pickMention(o)}
+                  onClick={() => o.pick()}
                   onMouseEnter={() => setMentionIdx(i)}
                   className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm ${i === mentionIdx ? 'bg-accent-soft' : 'hover:bg-surface'}`}
                 >
-                  {o.everyone ? (
-                    <span className="grid size-7 place-items-center rounded-full bg-accent text-white">
-                      <Users className="size-4" />
-                    </span>
-                  ) : (
-                    <Avatar avatar={e.profileOf(o.id)?.avatar} name={o.label} seed={o.id} size={28} />
-                  )}
+                  {o.lead}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{o.everyone ? '@everyone' : o.label}</span>
-                    {o.everyone && <span className="block text-[11.5px] text-muted">Notify everyone in this group</span>}
-                    {o.tag && <span className="block truncate text-[11.5px] text-muted">{o.tag}</span>}
+                    <span className="block truncate font-medium">{o.main}</span>
+                    {o.sub && <span className="block truncate text-[11.5px] text-muted">{o.sub}</span>}
                   </span>
                 </button>
               </li>
@@ -352,11 +430,11 @@ export function Composer({
               setCaret(ev.target.selectionStart ?? ev.target.value.length);
             }}
             onKeyDown={onKey}
-            onKeyUp={(ev) => (ev.key.startsWith('Arrow') && !mentionOpen) || ev.key === 'Home' || ev.key === 'End' ? trackCaret() : undefined}
+            onKeyUp={(ev) => (ev.key.startsWith('Arrow') && !suggestOpen) || ev.key === 'Home' || ev.key === 'End' ? trackCaret() : undefined}
             onClick={trackCaret}
             onSelect={trackCaret}
-            aria-expanded={isGroup ? mentionOpen : undefined}
-            aria-controls={mentionOpen ? 'mention-list' : undefined}
+            aria-expanded={suggestOpen}
+            aria-controls={suggestOpen ? 'mention-list' : undefined}
             onPaste={onPaste}
             rows={1}
             maxLength={8000}

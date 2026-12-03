@@ -1,5 +1,5 @@
-import { Ban, Camera, Copy, Tag, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
-import { useState } from 'react';
+import { Ban, BellOff, Camera, Copy, ShieldAlert, Tag, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
 import { useEngine, useFileUrl } from '../hooks';
@@ -71,8 +71,16 @@ function ContactInfo({ conv }: { conv: Conversation }) {
     <>
       <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
         <Avatar avatar={p?.avatar} name={e.nameOf(id)} seed={id} size={96} />
-        <h3 className="mt-3 text-lg font-semibold">{e.nameOf(id)}</h3>
+        <h3 className="mt-3 flex items-center gap-1.5 text-lg font-semibold">
+          {e.nameOf(id)}
+          {e.isSupporter(id) && (
+            <span className="text-base" title="Supporter: bought Humble a coffee" aria-label="Supporter">
+              ☕
+            </span>
+          )}
+        </h3>
         {p?.status && <p className="mt-1 text-sm text-muted">{p.status}</p>}
+        {contact?.state === 'contact' && <VerifyRow peer={id} />}
         {p?.birthday && (
           <p className="mt-1 text-[13px] text-muted">
             🎂 {new Date(2000, Number(p.birthday.slice(0, 2)) - 1, Number(p.birthday.slice(3))).toLocaleDateString([], { day: 'numeric', month: 'long' })}
@@ -208,26 +216,37 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
                     <span className="block truncate text-[12px] text-muted">{e.profileOf(m.userId)?.status || formatUserId(m.userId)}</span>
                   </span>
                 </button>
+                {e.isMemberMuted(conv.id, m.userId) && <BellOff className="size-3.5 shrink-0 text-muted" aria-label="Muted" />}
                 {m.tag && <span className="max-w-[110px] truncate rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium text-ink-soft" title={m.tag}>{m.tag}</span>}
                 {m.role === 'admin' && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent">Admin</span>}
-                {admin && !g.deleted && (
+                {member && !g.deleted && (m.userId !== e.me || admin) && (
                   <Menu
                     label={`Options for ${e.nameOf(m.userId)}`}
                     trigger={<EllipsisVertical className="size-4" />}
                     items={[
                       { label: 'Message', icon: UserPlus, hidden: m.userId === e.me, onSelect: () => onOpenChat(m.userId) },
-                      { label: m.tag ? 'Change tag…' : 'Add tag…', icon: Tag, onSelect: () => setTagging(m.userId) },
+                      {
+                        label: e.isMemberMuted(conv.id, m.userId) ? `Unmute ${e.nameOf(m.userId).split(' ')[0]}` : `Mute ${e.nameOf(m.userId).split(' ')[0]}`,
+                        icon: BellOff,
+                        hidden: m.userId === e.me,
+                        onSelect: () => {
+                          const was = e.isMemberMuted(conv.id, m.userId);
+                          e.toggleMuteMember(conv.id, m.userId);
+                          e.toast(was ? `You'll get notifications from ${e.nameOf(m.userId)} again` : `No more notifications from ${e.nameOf(m.userId)} in this group (unless they @mention you)`);
+                        },
+                      },
+                      { label: m.tag ? 'Change tag…' : 'Add tag…', icon: Tag, hidden: !admin, onSelect: () => setTagging(m.userId) },
                       {
                         label: m.role === 'admin' ? 'Dismiss as admin' : 'Make admin',
                         icon: Crown,
-                        hidden: m.userId === g.createdBy || m.userId === e.me,
+                        hidden: !admin || m.userId === g.createdBy || m.userId === e.me,
                         onSelect: () => void run(e.setRole(g.groupId, m.userId, m.role === 'admin' ? 'member' : 'admin')),
                       },
                       {
                         label: 'Remove from group',
                         icon: UserMinus,
                         danger: true,
-                        hidden: m.userId === g.createdBy || m.userId === e.me,
+                        hidden: !admin || m.userId === g.createdBy || m.userId === e.me,
                         onSelect: () => window.confirm(`Remove ${e.nameOf(m.userId)} from the group?`) && void run(e.removeMember(g.groupId, m.userId)),
                       },
                     ]}
@@ -549,5 +568,62 @@ function DocRow({ body }: { body: FileBody }) {
         </span>
       </a>
     </li>
+  );
+}
+
+/** "Verify safety code": compare a code in person; then ✓ Verified (or a warning if it changes). */
+function VerifyRow({ peer }: { peer: string }) {
+  const e = useEngine();
+  const [state, setState] = useState<'none' | 'verified' | 'changed'>('none');
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    void e.verifyState(peer).then(setState);
+    void e.safetyCode(peer).then(setCode);
+  }, [peer, e, e.version]);
+  const groups = code ? code.match(/.{5}/g) ?? [] : [];
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium ${
+          state === 'verified' ? 'bg-success-soft text-success' : state === 'changed' ? 'bg-danger-soft text-danger' : 'bg-surface text-ink-soft hover:bg-subtle'
+        }`}
+      >
+        {state === 'changed' ? <ShieldAlert className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
+        {state === 'verified' ? 'Verified' : state === 'changed' ? 'Safety code changed' : 'Verify safety code'}
+      </button>
+      {open && (
+        <Modal title="Safety code" onClose={() => setOpen(false)}>
+          <div className="space-y-3 p-4 sm:p-5">
+            <p className="text-[13px] leading-relaxed text-muted">
+              Compare this code with {e.nameOf(peer).split(' ')[0]}'s screen, in person or on a call. If both match, you're really talking to each other and nobody is in between.
+            </p>
+            <div className="grid grid-cols-4 gap-2 rounded-lg bg-surface p-3 text-center font-mono text-[15px] tracking-wider">
+              {groups.map((g, i) => (
+                <span key={i}>{g}</span>
+              ))}
+            </div>
+            {state === 'changed' && (
+              <p className="rounded-md bg-danger-soft px-3 py-2 text-[12.5px] text-danger">
+                The code changed since you verified it (for example they signed in again on a new device). Compare it again before sharing anything sensitive.
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              {state !== 'none' && (
+                <Button variant="secondary" onClick={() => void e.setVerified(peer, false).then(() => setOpen(false))}>
+                  Clear verification
+                </Button>
+              )}
+              <Button onClick={() => void e.setVerified(peer, true).then(() => setOpen(false))}>
+                <ShieldCheck />
+                {state === 'verified' ? 'Still matches' : 'It matches: mark as verified'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

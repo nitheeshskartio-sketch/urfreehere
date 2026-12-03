@@ -25,6 +25,8 @@ import {
   X,
   ThumbsDown,
   type LucideIcon,
+  Newspaper,
+  Coffee,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatUserId } from '../apps/chat/lib/encoding';
@@ -47,6 +49,7 @@ interface Settings {
   gifsEnabled: boolean;
   micCreateEnabled: boolean;
   messageExpiry?: boolean;
+  deleteWindowSec?: number;
   season?: SeasonSetting;
   announcement: { text: string; tone: 'info' | 'warning' | 'success'; updatedAt: number } | null;
 }
@@ -70,6 +73,7 @@ interface Account {
   removalAt: number;
   online: boolean;
   banned: boolean;
+  supporter?: boolean;
 }
 
 interface MicParticipant {
@@ -97,7 +101,7 @@ interface MicRoom {
   participants: MicParticipant[];
 }
 
-type Section = 'overview' | 'profiles' | 'suspended' | 'mic' | 'controls' | 'announcement' | 'log';
+type Section = 'overview' | 'profiles' | 'suspended' | 'mic' | 'controls' | 'announcement' | 'news' | 'log';
 
 const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Overview', icon: Gauge },
@@ -106,6 +110,7 @@ const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: 'mic', label: 'Voice calls', icon: Mic },
   { id: 'controls', label: 'Controls', icon: SlidersHorizontal },
   { id: 'announcement', label: 'Announcement', icon: Megaphone },
+  { id: 'news', label: 'Humble chat', icon: Newspaper },
   { id: 'log', label: 'Activity log', icon: Activity },
 ];
 
@@ -209,6 +214,7 @@ export default function AdminPage() {
             {section === 'overview' && <OverviewSection onGo={setSection} />}
             {section === 'profiles' && <ProfilesSection notify={show} />}
             {section === 'suspended' && <SuspendedSection notify={show} />}
+            {section === 'news' && <NewsSection notify={show} />}
             {section === 'mic' && <MicSection notify={show} />}
             {section === 'controls' && <ControlsSection notify={show} />}
             {section === 'announcement' && <AnnouncementSection notify={show} />}
@@ -482,6 +488,7 @@ function ProfilesSection({ notify }: { notify: Notify }) {
                     <span className="truncate text-[14px] font-semibold">{a.name}</span>
                     {a.online && <span className="rounded-full bg-success-soft px-2 py-px text-[11px] font-medium text-success">Online</span>}
                     {a.banned && <span className="rounded-full bg-danger-soft px-2 py-px text-[11px] font-medium text-danger">Suspended</span>}
+                    {a.supporter && <span className="rounded-full bg-warning-soft px-2 py-px text-[11px] font-medium text-warning-text">☕ Supporter</span>}
                   </p>
                   {a.status && <p className="truncate text-[12.5px] text-ink-soft">{a.status}</p>}
                   <p className="mt-0.5 text-[12px] text-muted">
@@ -504,6 +511,15 @@ function ProfilesSection({ notify }: { notify: Notify }) {
                       onSelect: () =>
                         window.confirm(`Clear all likes and dislikes ${a.name} has received? Everyone's counts for them start again from zero.`) &&
                         void act(() => adminApi(`/accounts/${a.userId}/reset-meter`, { method: 'POST' }), `Likes and dislikes cleared for ${a.name}`),
+                    },
+                    {
+                      label: a.supporter ? 'Remove supporter badge' : 'Give supporter badge ☕',
+                      icon: Coffee,
+                      onSelect: () =>
+                        void act(
+                          () => adminApi(`/accounts/${a.userId}/supporter`, { method: 'POST', body: { on: !a.supporter } }),
+                          a.supporter ? `Removed ${a.name}'s supporter badge` : `${a.name} now has the ☕ supporter badge`,
+                        ),
                     },
                     {
                       label: 'Copy chat ID',
@@ -863,6 +879,31 @@ function ControlsSection({ notify }: { notify: Notify }) {
         </div>
       </Card>
       <Card className="mt-4">
+        <h2 className="text-[14px] font-semibold">Delete for everyone</h2>
+        <p className="mt-0.5 text-[13px] text-muted">How long after sending people can still delete a message for everyone.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(
+            [
+              [5, '5 seconds'],
+              [60, '1 minute'],
+              [600, '10 minutes'],
+              [3600, '1 hour'],
+              [86400, '1 day'],
+            ] as [number, string][]
+          ).map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={(s.deleteWindowSec ?? 3600) === v}
+              onClick={() => void save({ deleteWindowSec: v }, `Delete for everyone: ${l}`)}
+              className={`rounded-full border px-3 py-1.5 text-[13px] font-medium ${(s.deleteWindowSec ?? 3600) === v ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-soft hover:border-accent/50'}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </Card>
+      <Card className="mt-4">
         <h2 className="text-[14px] font-semibold">Festive decorations</h2>
         <p className="mt-0.5 text-[13px] text-muted">
           A festive ring on profile pictures and a line under the top bar. Automatic follows the calendar
@@ -1054,3 +1095,102 @@ function LogSection() {
   );
 }
 
+
+// ------------------------------------------------------------- Humble chat
+
+interface NewsPost {
+  id: string;
+  text: string;
+  at: number;
+  reactions: Record<string, string[]>;
+}
+
+/** The official "Humble" chat everyone has in their list: post, see reactions, remove. */
+function NewsSection({ notify }: { notify: Notify }) {
+  const [posts, setPosts] = useState<NewsPost[] | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    void fetch('/api/news', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j: { posts?: NewsPost[] }) => setPosts(j.posts ?? []))
+      .catch(() => setPosts([]));
+  }, []);
+  useEffect(load, [load]);
+  const post = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    try {
+      await adminApi('/news', { method: 'POST', body: { text } });
+      setText('');
+      notify('Posted in the Humble chat');
+      load();
+    } catch (err) {
+      notify(adminErrorText(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm('Remove this post for everyone?')) return;
+    try {
+      await adminApi(`/news/${id}`, { method: 'DELETE' });
+      notify('Post removed');
+      load();
+    } catch (err) {
+      notify(adminErrorText(err), 'error');
+    }
+  };
+  return (
+    <>
+      <Heading title="Humble chat" sub="An official read-only chat in everyone's list. Posts stay there (up to 50) and people can react." />
+      <Card>
+        <textarea
+          value={text}
+          onChange={(ev) => setText(ev.target.value)}
+          maxLength={2000}
+          rows={4}
+          placeholder="Write a post, e.g. what's new in this version"
+          className="w-full resize-y rounded-md border border-line bg-panel px-3 py-2 text-sm focus:border-accent focus:outline-none"
+        />
+        <div className="mt-2 flex items-center justify-between">
+          <span className="text-[12px] text-muted">{text.length}/2000 · everyone who's online sees it straight away</span>
+          <button
+            type="button"
+            onClick={() => void post()}
+            disabled={busy || !text.trim()}
+            className="rounded-md bg-accent px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+          >
+            Post
+          </button>
+        </div>
+      </Card>
+      <div className="mt-4 space-y-2">
+        {posts === null && <Loading />}
+        {posts?.length === 0 && <p className="text-[13.5px] text-muted">No posts yet.</p>}
+        {[...(posts ?? [])].reverse().map((p) => (
+          <Card key={p.id}>
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] text-muted">{dateTime(p.at)}</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{p.text}</p>
+                {Object.keys(p.reactions).length > 0 && (
+                  <p className="mt-1.5 flex flex-wrap gap-2 text-[13px]">
+                    {Object.entries(p.reactions).map(([em, who]) => (
+                      <span key={em} className="rounded-full border border-line px-2 py-px">
+                        {em} {who.length}
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </div>
+              <button type="button" onClick={() => void remove(p.id)} className="rounded-md p-1.5 text-muted hover:bg-danger-soft hover:text-danger" aria-label="Remove post">
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}

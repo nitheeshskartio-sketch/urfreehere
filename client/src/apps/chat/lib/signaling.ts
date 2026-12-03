@@ -51,6 +51,8 @@ export interface AccountInfo {
   updatedAt: number;
   /** Likes and dislikes given to this person before this time don't count (admin reset). */
   meterResetAt?: number;
+  /** ☕ supporter badge (set by the site admin). */
+  supporter?: boolean;
 }
 
 export interface SignalingHandlers {
@@ -67,6 +69,8 @@ export interface SignalingHandlers {
   onMeterReset(userId: UserId, at: number): void;
   /** Mail is waiting in the mailbox. */
   onMail(): void;
+  /** The official Humble chat changed. */
+  onNews(): void;
 }
 
 const BASE: string = import.meta.env.VITE_SIGNALING_URL || '';
@@ -125,6 +129,7 @@ export class ChatSignaling {
     this.socket.on('invite:result', (r: InviteResult) => handlers.onInviteResult(r));
     this.socket.on('relay', (p: { from: UserId; data: unknown }) => handlers.onRelay(p.from, p.data));
     this.socket.on('mail:new', () => handlers.onMail());
+    this.socket.on('news:changed', () => handlers.onNews());
     this.socket.on('meter:reset', (p: { userId: UserId; at: number }) => {
       if (typeof p?.userId === 'string' && Number.isFinite(p.at)) handlers.onMeterReset(p.userId, p.at);
     });
@@ -314,6 +319,17 @@ export class ChatSignaling {
   }
 
   /** Someone whose app is closed got a message from me: ask the server to push "X sent you a message". */
+  /** React to a post in the official Humble chat (null removes mine). */
+  async newsReact(id: string, emoji: string | null): Promise<boolean> {
+    if (!this.authed) return false;
+    try {
+      await this.request('news:react', { id, emoji });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Leaves a locked message in `to`'s mailbox. Returns its id, or null (with the error code). */
   async mailPut(to: UserId, env: string): Promise<{ id: string } | { error: string }> {
     if (!this.authed) return { error: 'OFFLINE' };

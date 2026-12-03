@@ -59,7 +59,12 @@ export function TopBar({ query, onQuery, onProfile, season }: { query: string; o
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
     ev.preventDefault();
     window.clearTimeout(clickTimer.current);
-    if (ev.detail >= 2) return setAdminOpen(true);
+    // Triple-click / triple-tap: panic hide. Double-click: admin console (after a moment, in case it's a triple).
+    if (ev.detail >= 3) return void window.dispatchEvent(new Event('humble:panic'));
+    if (ev.detail === 2) {
+      clickTimer.current = window.setTimeout(() => setAdminOpen(true), 300);
+      return;
+    }
     if (ev.detail === 0) return navigate('/chat'); // keyboard
     clickTimer.current = window.setTimeout(() => navigate('/chat'), 280);
   };

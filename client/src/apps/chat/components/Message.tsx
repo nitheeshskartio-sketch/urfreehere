@@ -33,7 +33,10 @@ export function Message({
   selected = false,
   term = '',
   album,
+  replyIds = [],
 }: {
+  /** Messages that reply to this one (oldest first), for "2 replies". */
+  replyIds?: string[];
   /** Photos sent together: shown as one grid (this event is the first). */
   album?: StoredEvent[];
   /** "Search in chat" text to highlight. */
@@ -69,6 +72,9 @@ export function Message({
   const secret = (body as { secret?: boolean }).secret === true && !viewOnce;
   const [revealed, setRevealed] = useState(false);
   const [readBy, setReadBy] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const lastTap = useRef(0);
+  const replyCursor = useRef(0);
   // "+": react with any emoji, picked from a small emoji panel.
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   const openMore = (el: Element | null) => {
@@ -86,7 +92,8 @@ export function Message({
   const windowLeft = e.deleteWindowLeft(event);
   useEffect(() => {
     if (windowLeft <= 0) return;
-    const t = window.setTimeout(() => tick((n) => n + 1), Math.min(1000, windowLeft + 20));
+    // Every second near the end; otherwise every half minute (the limit can be an hour or a day).
+    const t = window.setTimeout(() => tick((n) => n + 1), windowLeft > 90_000 ? 30_000 : Math.min(1000, windowLeft + 20));
     return () => window.clearTimeout(t);
   });
   const deleteEveryone = () =>
@@ -144,7 +151,7 @@ export function Message({
     { label: 'Save sticker', icon: Smile, hidden: mine || revoked || !sticker, onSelect: () => void e.saveStickerFrom(event) },
     { label: 'Read by', icon: CheckCheck, onSelect: () => setReadBy(true), hidden: !mine || !event.conv.startsWith('g:') || revoked },
     {
-      label: `Delete for everyone (${Math.ceil(windowLeft / 1000)}s)`,
+      label: `Delete for everyone (${leftText(windowLeft)})`,
       icon: Undo2,
       danger: true,
       hidden: windowLeft <= 0,
@@ -160,7 +167,7 @@ export function Message({
       ? undefined
       : (close) => (
           <div className="flex items-center justify-between gap-0.5">
-            {REACTIONS.map((r) => (
+            {e.quickReactions().map((r) => (
               <button
                 key={r.id}
                 type="button"
@@ -230,6 +237,11 @@ export function Message({
         {showSender && (
           <p className="chat-meta mb-1 flex items-baseline gap-2 px-0.5 text-muted">
             {!mine && <span className="font-semibold text-ink-soft">{e.nameOf(event.author)}</span>}
+            {!mine && e.isSupporter(event.author) && (
+              <span title="Supporter" aria-label="Supporter">
+                ☕
+              </span>
+            )}
             {!mine && e.tagOf(event.conv, event.author) && (
               <span className="rounded border border-line px-1 text-[10.5px] font-medium text-muted">{e.tagOf(event.conv, event.author)}</span>
             )}
@@ -239,12 +251,32 @@ export function Message({
         <div className={`flex items-end gap-1 ${mine ? 'flex-row' : 'flex-row-reverse'}`}>
           <div className="relative min-w-0" title={fullTime}>
             <div
+              onDoubleClick={(ev) => {
+                if (revoked || selecting || (ev.target as HTMLElement).closest('button, a, input, textarea, audio')) return;
+                window.getSelection()?.removeAllRanges();
+                if (reactions.mine !== 'like') react('like');
+              }}
+              onPointerUp={(ev) => {
+                // Phones: two taps in quick succession = 👍.
+                if (ev.pointerType !== 'touch' || revoked || selecting || (ev.target as HTMLElement).closest('button, a, input, textarea, audio')) return;
+                const now = Date.now();
+                if (now - lastTap.current < 320) {
+                  lastTap.current = 0;
+                  if (reactions.mine !== 'like') react('like');
+                } else lastTap.current = now;
+              }}
               className={`min-w-0 ${
                 (bigEmoji || sticker) && !revoked
                   ? ''
                   : `rounded-md ${media && !revoked ? 'p-1' : 'chat-bubble px-3 py-2'} ${mine ? 'bg-bubble-own' : mentionsMe ? 'bg-accent-soft shadow-card ring-2 ring-accent/50' : 'bg-panel shadow-card'}`
               }`}
             >
+              {typeof body.fwd === 'number' && !revoked && (
+                <p className={`chat-meta mb-1 flex items-center gap-1 italic text-muted ${media ? 'px-1.5 pt-0.5' : ''}`}>
+                  <Forward className="size-3" />
+                  {body.fwd >= 5 ? 'Forwarded many times' : 'Forwarded'}
+                </p>
+              )}
               {event.replyTo && !revoked && (
                 <button
                   type="button"
@@ -290,7 +322,11 @@ export function Message({
                     {body.preview && !secret ? <LinkCard p={body.preview as LinkPreview} /> : null}
                   </>
                 ))}
-              {edited && !editing && !revoked && <span className="chat-meta mt-0.5 block text-right italic text-muted">edited</span>}
+              {edited && !editing && !revoked && (
+                <button type="button" onClick={() => setHistoryOpen(true)} className="chat-meta mt-0.5 block w-full text-right italic text-muted hover:text-ink hover:underline" title="See edit history">
+                  edited
+                </button>
+              )}
               {event.kind === 'image' &&
                 (sticker ? (
                   <PhotoSticker fileId={String(body.fileId)} size={Number(body.size)} />
@@ -327,7 +363,7 @@ export function Message({
             >
               {!revoked && (
                 <>
-                  {REACTIONS.map((r) => (
+                  {e.quickReactions().map((r) => (
                     <button
                       key={r.id}
                       type="button"
@@ -356,7 +392,7 @@ export function Message({
                 </>
               )}
               {windowLeft > 0 && !isAlbum && (
-                <button type="button" onClick={deleteEveryone} className="p-1.5 text-danger hover:bg-danger/10" aria-label="Delete for everyone" title={`Delete for everyone (${Math.ceil(windowLeft / 1000)}s left)`}>
+                <button type="button" onClick={deleteEveryone} className="p-1.5 text-danger hover:bg-danger/10" aria-label="Delete for everyone" title={`Delete for everyone (${leftText(windowLeft)} left)`}>
                   <Undo2 className="size-4" />
                 </button>
               )}
@@ -372,7 +408,7 @@ export function Message({
               align={mine ? 'right' : 'left'}
               trigger={<EllipsisVertical className="size-4" />}
               items={[
-                ...REACTIONS.map((r) => ({
+                ...e.quickReactions().map((r) => ({
                   label: `${r.emoji} ${reactions.mine === r.id ? `Remove ${r.label.toLowerCase()}` : r.label}`,
                   onSelect: () => react(r.id),
                   hidden: revoked,
@@ -386,6 +422,21 @@ export function Message({
         {mentionsMe && (
           <span className="chat-meta mt-0.5 px-1 font-semibold text-accent">@ Mentioned you</span>
         )}
+        {replyIds.length > 0 && !revoked && (
+          <button
+            type="button"
+            onClick={() => {
+              // Each tap goes to the next reply.
+              const i = replyCursor.current % replyIds.length;
+              replyCursor.current = i + 1;
+              onJump(replyIds[i]);
+            }}
+            className="chat-meta mt-0.5 px-1 font-semibold text-accent hover:underline"
+          >
+            {replyIds.length === 1 ? '1 reply' : `${replyIds.length} replies`}
+          </button>
+        )}
+        {historyOpen && <EditHistoryDialog event={event} onClose={() => setHistoryOpen(false)} />}
         {readBy && <ReadByDialog event={event} onClose={() => setReadBy(false)} />}
         {upload && (
           <span className="chat-meta mt-1 flex items-center gap-2 px-1 text-muted">
@@ -414,6 +465,34 @@ export function Message({
         )}
       </div>
     </div>
+  );
+}
+
+/** 42 s · 12 min · 3 h */
+function leftText(ms: number): string {
+  const sec = Math.ceil(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.ceil(sec / 60)} min`;
+  return `${Math.ceil(sec / 3600)} h`;
+}
+
+/** "edited": every version of the message, oldest first. */
+function EditHistoryDialog({ event, onClose }: { event: StoredEvent; onClose: () => void }) {
+  const e = useEngine();
+  const list = e.editHistoryOf(event);
+  return (
+    <Modal title="Edit history" onClose={onClose}>
+      <div className="space-y-2 p-4 sm:p-5">
+        {list.map((v, i) => (
+          <div key={i} className={`rounded-lg border px-3 py-2 ${i === list.length - 1 ? 'border-accent bg-accent-soft/40' : 'border-line'}`}>
+            <p className="mb-0.5 text-[11.5px] font-medium text-muted">
+              {i === 0 ? 'Original' : i === list.length - 1 ? 'Now' : `Edit ${i}`} · {new Date(v.ts).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+            </p>
+            <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{v.text}</p>
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }
 
@@ -948,6 +1027,75 @@ function ViewOnceViewer({ snapshot, onClose }: { snapshot: ViewOnceSnapshot; onC
   );
 }
 
+// ---- Text formatting: *bold* _italic_ ~strike~ `code` ||spoiler|| and "- " bullets
+
+const INLINE =
+  /(\|\|[^|\n]+?\|\|)|(`[^`\n]+`)|(?<![\p{L}\p{N}*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}~])~(?!\s)([^~\n]+?)(?<!\s)~(?![\p{L}\p{N}~])/gu;
+
+/** Formatting inside one piece of plain text (links are handled before this). */
+function inline(text: string, key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let n = 0;
+  for (const m of text.matchAll(INLINE)) {
+    const i = m.index ?? 0;
+    if (i > last) out.push(text.slice(last, i));
+    const k = `${key}-${n++}`;
+    if (m[1]) out.push(<Spoiler key={k}>{m[1].slice(2, -2)}</Spoiler>);
+    else if (m[2]) out.push(<code key={k} className="rounded bg-ink/[0.08] px-1 py-px font-mono text-[0.9em]">{m[2].slice(1, -1)}</code>);
+    else if (m[3]) out.push(<strong key={k} className="font-semibold">{m[3]}</strong>);
+    else if (m[4]) out.push(<em key={k}>{m[4]}</em>);
+    else if (m[5]) out.push(<s key={k}>{m[5]}</s>);
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** A message's text with links, formatting and bullet lines. */
+function formatRich(text: string): ReactNode[] {
+  const lines = text.split('\n');
+  const out: ReactNode[] = [];
+  lines.forEach((line, li) => {
+    const bullet = /^\s*[-•]\s+/.exec(line);
+    const content = bullet ? line.slice(bullet[0].length) : line;
+    const parts = linkify(content).flatMap((node, pi): ReactNode[] => (typeof node === 'string' ? inline(node, `${li}-${pi}`) : [node]));
+    if (bullet) {
+      out.push(
+        <span key={`b${li}`} className="flex gap-2 pl-1">
+          <span aria-hidden>•</span>
+          <span className="min-w-0">{parts}</span>
+        </span>,
+      );
+    } else {
+      out.push(...parts);
+      if (li < lines.length - 1 && !/^\s*[-•]\s+/.test(lines[li + 1] ?? '')) out.push('\n');
+    }
+  });
+  return out;
+}
+
+/** ||Spoiler||: blurred until tapped. */
+function Spoiler({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        setOpen(true);
+      }}
+      onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && setOpen(true)}
+      className={`rounded px-0.5 transition ${open ? 'bg-ink/[0.06]' : 'cursor-pointer select-none bg-ink/20 text-transparent blur-[3px] hover:blur-[2px]'}`}
+      aria-label={open ? undefined : 'Spoiler: tap to show'}
+      title={open ? undefined : 'Tap to show'}
+    >
+      {children}
+    </span>
+  );
+}
+
 /** Marks "Search in chat" matches in a message. */
 function withSearch(nodes: ReactNode[], term: string): ReactNode[] {
   if (!term) return nodes;
@@ -1004,7 +1152,7 @@ function LongText({ text, tags = [], term = '' }: { text: string; tags?: string[
   return (
     <>
       <p ref={ref} className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-[8]'}`}>
-        {withSearch(withMentions(linkify(text), tags), term)}
+        {withSearch(withMentions(formatRich(text), tags), term)}
       </p>
       {(clipped || open) && (
         <button type="button" onClick={() => setOpen((o) => !o)} className="chat-meta mt-1 font-semibold text-accent hover:underline">

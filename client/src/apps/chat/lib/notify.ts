@@ -226,6 +226,8 @@ export function startNotifications(engine: ChatEngine): () => void {
     // An @mention gets through even when the group is muted.
     const mentioned = engine.mentionsMe(e);
     if (!conv || (conv.muted && !mentioned)) return;
+    // Someone I muted in this group: no notification (unless they @mention me).
+    if (conv.mutedMembers?.includes(e.author) && !mentioned) return;
     const fresh = Date.now() - e.ts < FRESH_MS;
     const viewingIt = engine.activeConv === e.conv && !away();
     if (viewingIt || !fresh) return;

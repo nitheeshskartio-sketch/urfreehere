@@ -23,6 +23,10 @@ import {
   X,
   Lock,
   Star,
+  CheckCheck,
+  CheckSquare,
+  Check,
+  Mail,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../ui/Button';
@@ -32,6 +36,7 @@ import { useContextMenu } from '../../../ui/ContextMenu';
 import { MoodBadge } from './Mood';
 import { deleteChatPrompt } from './deleteChat';
 import { useEngine } from '../hooks';
+import { SiteMark } from '../../../site/Logo';
 import { shortTime } from '../lib/time';
 import type { Conversation } from '../lib/types';
 import { enableDesktopNotifications, notificationPermission } from '../lib/notify';
@@ -41,7 +46,7 @@ import { StarredDialog } from './Starred';
 
 export type Dialog = 'new-chat' | 'new-group' | 'join' | 'scan' | 'settings' | 'sign-out' | null;
 
-type Filter = 'unread' | 'dm' | 'group' | null;
+type Filter = 'unread' | 'dm' | 'group' | 'mentions' | null;
 
 /** Teams-style chat list: heading, filter chips, Pinned and Recent sections. */
 export function Sidebar({
@@ -61,6 +66,21 @@ export function Sidebar({
   const [filter, setFilter] = useState<Filter>(null);
   const [view, setView] = useState<'chats' | 'archived' | 'requests'>('chats');
   const [starredOpen, setStarredOpen] = useState(false);
+  // "Select chats": tick several, then archive / mute / mark read together.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const togglePick = (id: string) =>
+    setPicked((cur) => {
+      const n = new Set(cur ?? []);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const bulk = (fn: (id: string) => void, done: string) => {
+    const ids = [...(picked ?? [])];
+    ids.forEach(fn);
+    e.toast(`${done} ${ids.length} chat${ids.length === 1 ? '' : 's'}`, 'success');
+    setPicked(null);
+  };
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [askNotify, setAskNotify] = useState(
     () => notificationPermission() === 'default' && !e.settings.desktopNotifications && localStorage.getItem('urchat.notify-prompt') !== 'dismissed',
@@ -81,7 +101,9 @@ export function Sidebar({
       if (view === 'archived') return c.archived;
       return !c.archived;
     })
-    .filter((c) => (filter === 'dm' ? c.type === 'dm' : filter === 'group' ? c.type === 'group' : filter === 'unread' ? c.unread > 0 : true))
+    .filter((c) =>
+      filter === 'dm' ? c.type === 'dm' : filter === 'group' ? c.type === 'group' : filter === 'unread' ? c.unread > 0 || !!c.markedUnread : filter === 'mentions' ? !!c.mentioned : true,
+    )
     .filter((c) => !q || e.convTitle(c).toLowerCase().includes(q) || (!e.hasLock(c.id) && e.lastEvent(c.id) && e.describe(e.lastEvent(c.id)!).toLowerCase().includes(q)))
     .sort((a, b) => b.lastTs - a.lastTs);
 
@@ -132,6 +154,7 @@ export function Sidebar({
           items={[
             { label: 'New group', icon: Users, onSelect: () => onDialog('new-group') },
             { label: 'Starred messages', icon: Star, onSelect: () => setStarredOpen(true) },
+            { label: 'Select chats', icon: CheckSquare, onSelect: () => setPicked(new Set()) },
             { label: 'Join a group', icon: KeyRound, onSelect: () => onDialog('join') },
             { label: 'Scan QR code', icon: QrCode, onSelect: () => onDialog('scan') },
             { label: 'Settings', icon: Settings, onSelect: () => onDialog('settings') },
@@ -209,7 +232,7 @@ export function Sidebar({
         </div>
         {view !== 'requests' && (
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {[chip('unread', 'Unread'), chip('dm', 'Chats'), chip('group', 'Groups')]}
+            {[chip('unread', 'Unread'), chip('mentions', '@ Mentions'), chip('dm', 'Chats'), chip('group', 'Groups')]}
             <button
               type="button"
               onClick={() => setView((v) => (v === 'archived' ? 'chats' : 'archived'))}
@@ -227,6 +250,7 @@ export function Sidebar({
 
       {/* List */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        {view === 'chats' && !q && !picked && <NewsRow active={activeId === 'news'} onOpen={() => onOpen('news')} />}
         {view === 'chats' && !q && requestCount > 0 && (
           <SpecialRow icon={Inbox} label="Message requests" count={requestCount} onClick={() => setView('requests')} accent />
         )}
@@ -251,7 +275,15 @@ export function Sidebar({
                 {!collapsed[title] && (
                   <ul>
                     {items.map((c) => (
-                      <ConversationRow key={c.id} conv={c} active={c.id === activeId} onOpen={() => onOpen(c.id)} blocked={isBlocked(c)} />
+                      <ConversationRow
+                        key={c.id}
+                        conv={c}
+                        active={c.id === activeId}
+                        onOpen={() => (picked ? togglePick(c.id) : onOpen(c.id))}
+                        blocked={isBlocked(c)}
+                        picking={!!picked}
+                        picked={!!picked?.has(c.id)}
+                      />
                     ))}
                   </ul>
                 )}
@@ -259,6 +291,33 @@ export function Sidebar({
             ))
         )}
       </div>
+      {picked && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-line bg-panel px-3 py-2">
+          <button type="button" onClick={() => setPicked(null)} className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-ink" aria-label="Cancel selecting">
+            <X className="size-4" />
+          </button>
+          <span className="mr-auto text-[13px] font-medium">{picked.size ? `${picked.size} selected` : 'Tap chats to select'}</span>
+          {(
+            [
+              ['Read', CheckCheck, () => bulk((id) => e.markRead(id), 'Marked read:')],
+              ['Mute', BellOff, () => bulk((id) => e.muteUntil(id, null), 'Muted')],
+              ['Archive', Archive, () => bulk((id) => e.updateConv(id, { archived: true }), 'Archived')],
+              ['Pin', Pin, () => bulk((id) => e.updateConv(id, { pinned: true }), 'Pinned')],
+            ] as const
+          ).map(([label, Icon, run]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={!picked.size}
+              onClick={run}
+              className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[12.5px] font-medium hover:bg-subtle disabled:opacity-40"
+            >
+              <Icon className="size-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {starredOpen && <StarredDialog onClose={() => setStarredOpen(false)} />}
     </div>
   );
@@ -300,14 +359,28 @@ function EmptyList({ view, searching, onDialog, hasAny }: { view: string; search
   );
 }
 
-function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation; active: boolean; onOpen: () => void; blocked: boolean }) {
+function ConversationRow({
+  conv,
+  active,
+  onOpen,
+  blocked,
+  picking = false,
+  picked = false,
+}: {
+  conv: Conversation;
+  active: boolean;
+  onOpen: () => void;
+  blocked: boolean;
+  picking?: boolean;
+  picked?: boolean;
+}) {
   const e = useEngine();
   const title = e.convTitle(conv);
   const last = e.lastEvent(conv.id);
   const typing = e.typingIn(conv.id);
   const self = e.isSelfChat(conv);
   const online = conv.type === 'dm' && !self ? e.peerStatus(conv.peerId!) !== 'offline' : undefined;
-  const unread = conv.unread > 0 && !conv.muted;
+  const unread = (conv.unread > 0 && !conv.muted) || !!conv.markedUnread;
   const lockedChat = e.hasLock(conv.id);
   const g = conv.type === 'group' ? e.group(conv) : undefined;
   /** A group I'm still in: Leave group is its only way out. */
@@ -353,6 +426,9 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
 
   // The same actions in the ⋮ menu and on right-click.
   const rowItems = (): MenuItem[] => [
+    conv.unread > 0 || conv.markedUnread
+      ? { label: 'Mark as read', icon: CheckCheck, onSelect: () => e.markRead(conv.id) }
+      : { label: 'Mark as unread', icon: Mail, hidden: self, onSelect: () => e.markUnread(conv.id) },
     { label: conv.pinned ? 'Unpin' : 'Pin', icon: conv.pinned ? PinOff : Pin, onSelect: () => e.updateConv(conv.id, { pinned: !conv.pinned }) },
     { label: conv.muted ? 'Unmute' : 'Mute…', icon: BellOff, hidden: self, onSelect: () => (conv.muted ? e.updateConv(conv.id, { muted: false }) : setMuting(true)) },
     {
@@ -391,9 +467,15 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
       <button
         type="button"
         onClick={onOpen}
-        className={`chat-list-row flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors ${active ? 'bg-panel shadow-card' : 'hover:bg-subtle'}`}
+        className={`chat-list-row flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors ${active || picked ? 'bg-panel shadow-card' : 'hover:bg-subtle'}`}
         aria-current={active ? 'true' : undefined}
+        aria-pressed={picking ? picked : undefined}
       >
+        {picking && (
+          <span className={`grid size-5 shrink-0 place-items-center rounded-full border-2 ${picked ? 'border-accent bg-accent text-white' : 'border-line-strong'}`} aria-hidden>
+            {picked && <Check className="size-3" strokeWidth={3} />}
+          </span>
+        )}
         <MoodBadge peer={conv.type === 'dm' && !self && !blocked ? conv.peerId : undefined} size="sm">
           <Avatar avatar={e.convImage(conv)} name={title} seed={conv.peerId ?? conv.groupId} size={36} group={conv.type === 'group'} online={online} />
         </MoodBadge>
@@ -416,6 +498,7 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
                 <BellOff className="size-3.5 text-muted" aria-label={conv.mutedUntil ? `Muted until ${mutedUntilText(conv.mutedUntil)}` : 'Muted'} />
               </span>
             )}
+            {!conv.unread && conv.markedUnread && <span className="size-2.5 shrink-0 rounded-full bg-accent" aria-label="Marked as unread" />}
             {conv.unread > 0 && (
               <span className={`min-w-5 shrink-0 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold text-white ${conv.muted ? 'bg-muted' : 'bg-danger'}`}>
                 {conv.unread > 99 ? '99+' : conv.unread}
@@ -436,5 +519,38 @@ function ConversationRow({ conv, active, onOpen, blocked }: { conv: Conversation
       {muting && <MuteDialog conv={conv.id} onClose={() => setMuting(false)} />}
       {ctx.menu}
     </li>
+  );
+}
+
+/** The official "Humble" chat: posts from the site admin. */
+function NewsRow({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  const e = useEngine();
+  if (!e.news.length) return null;
+  const last = e.news[e.news.length - 1];
+  const unread = e.newsUnread();
+  return (
+    <div className="px-2">
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`chat-list-row flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors ${active ? 'bg-panel shadow-card' : 'hover:bg-subtle'}`}
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft">
+          <SiteMark className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className={`chat-name min-w-0 flex-1 truncate ${unread ? 'font-bold' : 'font-medium'}`}>
+              Humble <span className="text-[11px] font-medium text-accent">· official</span>
+            </span>
+            <span className="shrink-0 text-[11px] text-muted">{shortTime(last.at)}</span>
+          </span>
+          <span className="mt-0.5 flex items-center gap-2">
+            <span className={`chat-meta min-w-0 flex-1 truncate ${unread ? 'font-semibold text-ink' : 'text-muted'}`}>{last.text}</span>
+            {unread > 0 && <span className="min-w-5 shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-center text-[10px] font-bold text-white">{unread}</span>}
+          </span>
+        </span>
+      </button>
+    </div>
   );
 }

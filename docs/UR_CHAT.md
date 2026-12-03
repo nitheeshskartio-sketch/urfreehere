@@ -441,3 +441,22 @@ Every build gets one ID (`vite.config.ts`): it's stamped into the service worker
 ## Reaction pill
 
 Reactions under a message show as one compact pill: each emoji once, with a count when more than one person used it, and the total when there's more than one kind (e.g. "😂 2 🤣  3"). Hover an emoji (or focus it with the keyboard) to see who reacted with it; click it to add or take back yours. On touch screens, tapping the pill opens a **Reactions** list grouped by emoji, with **Remove** next to your own.
+
+## v2.3 batch
+
+- **Text formatting:** `*bold*`, `_italic_`, `~strike~`, `` `code` ``, lines starting with "- " or "• " as bullets, and `||spoilers||` (blurred until tapped). Formatting is applied outside links only. Previews and notifications drop the marks and hide spoilers (▒▒▒▒).
+- **Double-tap a message** (or tap twice quickly on phones) to add 👍.
+- **Your quick reactions:** Settings → Appearance → Quick reactions: tap a slot, pick an emoji. Used in the hover bar, the right-click menu, the phone menu and the Humble chat.
+- **Slash commands:** type `/` for `/poll` (groups), `/later <text>`, `/hug`, `/slap`, `/knock` (direct chats), `/location`, `/photo`, `/file`, `/spoiler <text>`, `/shrug`. **`:emoji:`**: type `:fire` and pick 🔥. Same dropdown and keys as @mentions.
+- **Forwarded label:** forwarded messages carry a count (`fwd`): "Forwarded", or "Forwarded many times" from 5. **Forward with a comment**: your line is sent first.
+- **Reply count:** "2 replies" under a message; each tap jumps to the next reply.
+- **Edit history:** tap "edited" to see every version.
+- **Delete for everyone:** the limit is a site setting (Admin → Controls: 5 s, 1 min, 10 min, 1 h or 1 day; default 1 hour). Receivers accept deletes up to a day after sending.
+- **Chat list:** **Mark as unread** (bold with a dot until opened), the **@ Mentions** filter, **Select chats** (⋮) to mark read, mute, archive or pin several at once.
+- **Mute one person in a group:** Group info → their ⋮ → Mute. Their messages don't notify you unless they @mention you.
+- **Verify a contact:** contact info → **Verify safety code**: a 60-digit code from both chat IDs and mailbox keys, the same on both phones. Mark it verified to get a green shield; if it changes, the chat shows a warning.
+- **Panic hide:** Ctrl/⌘+Shift+L, or triple-click / triple-tap the logo: locked chats lock again and a plain screen covers the app until a deliberate tap or key.
+- **Connection check:** Settings → Connection tests the server, the live connection, direct connections (STUN), the call relay (TURN), notifications and the mailbox, and explains each result.
+- **What's new:** after updating, a card lists the changes once (notes in `client/src/site/whatsNew.ts`, one entry per release).
+- **Official Humble chat:** Admin → Humble chat posts to a read-only chat in everyone's list (`/api/news`, up to 50 posts, saved in site settings). Members react with their quick reactions (`news:react`); open apps refresh when anything changes (`news:changed`).
+- **Supporter badge:** Admin → Profiles → ⋮ → Give supporter badge ☕. It comes from the account directory only, so nobody can give it to themselves; it shows next to the name in the chat header, contact info and group messages.

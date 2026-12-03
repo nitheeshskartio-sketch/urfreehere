@@ -4,6 +4,8 @@ import { Button } from '../../../ui/Button';
 import { CopyButton } from '../../../ui/CopyButton';
 import { useEngine } from '../hooks';
 import { LockSetupDialog, UnlockDialog } from './ChatExtras';
+import { ConnectionCheck } from './ConnectionCheck';
+import { EmojiGrid } from './ExpressionPicker';
 import { PALETTES, setThemePreference, themePreference, usePalette, useTheme } from '../../../lib/theme';
 import { enableDesktopNotifications, notificationPermission } from '../lib/notify';
 import { formatUserId } from '../lib/encoding';
@@ -81,6 +83,53 @@ function PalettePicker() {
   );
 }
 
+/** My 5 quick reactions: tap a slot, then pick an emoji. */
+function QuickReactionsPicker() {
+  const e = useEngine();
+  const current = e.quickReactions().map((r) => r.emoji);
+  const [slot, setSlot] = useState<number | null>(null);
+  const save = (list: string[]) => void e.updateSettings({ quickReactions: list });
+  return (
+    <div>
+      <p className="mb-2 text-[13px] font-medium text-ink-soft">Quick reactions</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {current.map((em, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => setSlot(slot === i ? null : i)}
+            aria-pressed={slot === i}
+            className={`grid size-11 place-items-center rounded-lg border-2 text-[22px] ${slot === i ? 'border-accent bg-accent-soft' : 'border-line hover:border-accent/50'}`}
+            aria-label={`Quick reaction ${i + 1}: ${em}. Tap to change`}
+          >
+            {em}
+          </button>
+        ))}
+        {e.settings.quickReactions && (
+          <button type="button" onClick={() => (save(['👍', '👎', '❤️', '💔', '🖐️']), setSlot(null))} className="ml-1 text-[12.5px] font-medium text-muted hover:text-ink">
+            Reset
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[12px] text-muted">{slot === null ? 'Tap one to change it. 👍 and 👎 still count on the like meter.' : 'Now pick the new emoji below.'}</p>
+      {slot !== null && (
+        <div className="mt-2 h-[300px] overflow-hidden rounded-lg border border-line">
+          <EmojiGrid
+            onPick={(em) => {
+              const next = [...current];
+              const dup = next.indexOf(em);
+              if (dup >= 0) next[dup] = next[slot];
+              next[slot] = em;
+              save(next);
+              setSlot(null);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AppearanceSettings() {
   const e = useEngine();
   useTheme(); // re-render when the theme changes elsewhere
@@ -142,6 +191,7 @@ function AppearanceSettings() {
         ]}
         onChange={(v) => void e.updateSettings({ clock: v })}
       />
+      <QuickReactionsPicker />
       <div className="space-y-4 border-t border-line pt-3">
         <Toggle
           checked={s.seasonal}
@@ -305,7 +355,7 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
   const [status, setStatus] = useState(p.status);
   const [avatar, setAvatar] = useState<AvatarRef>(p.avatar);
   const [birthday, setBirthday] = useState<string>(p.birthday ?? '');
-  const [tab, setTab] = useState<'profile' | 'appearance' | 'notifications' | 'id' | 'login' | 'privacy'>('profile');
+  const [tab, setTab] = useState<'profile' | 'appearance' | 'notifications' | 'id' | 'login' | 'privacy' | 'connection'>('profile');
   const dirty = name !== p.name || status !== p.status || avatar !== p.avatar || birthday !== (p.birthday ?? '');
   const blocked = [...e.contacts.values()].filter((c) => c.state === 'blocked');
 
@@ -332,6 +382,7 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
             ['id', 'Your chat ID'],
             ['login', 'Login code'],
             ['privacy', 'Privacy & data'],
+            ['connection', 'Connection'],
           ] as const
         ).map(([t, l]) => (
           <button
@@ -364,6 +415,8 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
       )}
 
       {tab === 'appearance' && <AppearanceSettings />}
+
+      {tab === 'connection' && <ConnectionCheck />}
 
       {tab === 'notifications' && (
         <div className="p-4 sm:p-5">

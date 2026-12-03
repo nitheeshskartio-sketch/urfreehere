@@ -9,6 +9,7 @@ import { applySettings, bannedIds, publicSettings, settings, type SiteSettings }
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { config } from './config.js';
+import { addNews, listNews, removeNews } from './news.js';
 
 /** The client build being served (from client/dist/build.json), so open apps can tell a new deploy is out. */
 let buildCache: { at: number; build: string | null } = { at: 0, build: null };
@@ -47,6 +48,7 @@ interface ChatAdmin {
   meterReset(userId: string, at: number): void;
   forgetPush(userId: string): Promise<void>;
   relayStats(): { enabled: boolean; mbPerUserPerHour: number; mbLastHour: number };
+  newsChanged(): void;
 }
 
 interface MicAdmin {
@@ -99,6 +101,12 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
   const saveSettings = () => void accounts?.saveSetting('site', settings).catch(() => {});
 
   // --- Public: banner and feature switches for every visitor ---------------
+  // Official Humble chat: everyone can read it.
+  app.get('/api/news', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json({ posts: await listNews() });
+  });
+
   app.get('/api/site', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.json({ ...publicSettings(), ...(clientBuild() ? { build: clientBuild() } : {}) });
@@ -163,6 +171,7 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     removalAt: d.lastActiveAt.getTime() + opts.inactiveDays * 86_400_000,
     online: opts.chat.isOnline(d._id),
     banned: bannedIds.has(d._id),
+    supporter: !!d.supporter,
   });
 
   // --- Overview ---------------------------------------------------------------
@@ -243,6 +252,34 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     if (!a || !id) return;
     if (!(await a.keepAlive(id).catch(() => false))) return res.status(404).json({ error: 'NOT_FOUND' });
     audit(req, `Reset inactivity timer for ${id}`);
+    res.json({ ok: true });
+  });
+
+  router.post('/accounts/:id/supporter', async (req, res) => {
+    const a = needAccounts(res);
+    const id = idParam(req, res);
+    if (!a || !id) return;
+    const on = (req.body as { on?: unknown } | null)?.on === true;
+    if (!(await a.setSupporter(id, on).catch(() => false))) return res.status(404).json({ error: 'NOT_FOUND' });
+    audit(req, `${on ? 'Gave' : 'Removed'} the supporter badge ${on ? 'to' : 'from'} ${id}`);
+    res.json({ ok: true });
+  });
+
+  // --- Official Humble chat (news posts) ----------------------------------------
+  router.post('/news', async (req, res) => {
+    const text = (req.body as { text?: unknown } | null)?.text;
+    if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'EMPTY' });
+    const post = await addNews(text);
+    if (!post) return res.status(400).json({ error: 'EMPTY' });
+    opts.chat.newsChanged();
+    audit(req, `Posted in the Humble chat: "${post.text.slice(0, 80)}"`);
+    res.json({ post });
+  });
+
+  router.delete('/news/:id', async (req, res) => {
+    if (!(await removeNews(String(req.params.id)))) return res.status(404).json({ error: 'NOT_FOUND' });
+    opts.chat.newsChanged();
+    audit(req, 'Removed a post from the Humble chat');
     res.json({ ok: true });
   });
 
@@ -335,6 +372,10 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     applySettings(b);
     const names = { signupsOpen: 'new accounts', gifsEnabled: 'GIFs', micCreateEnabled: 'new voice calls', messageExpiry: 'auto-delete after 3 days' } as const;
     let changed = false;
+    if (settings.deleteWindowSec !== before.deleteWindowSec) {
+      changed = true;
+      audit(req, `Delete for everyone limit: ${settings.deleteWindowSec} s`);
+    }
     for (const k of Object.keys(names) as (keyof typeof names)[]) {
       if (settings[k] !== before[k]) {
         changed = true;

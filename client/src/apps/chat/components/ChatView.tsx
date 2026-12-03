@@ -2,6 +2,8 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  ShieldAlert,
+  ShieldCheck,
   ChevronDown,
   ChevronUp,
   Search,
@@ -100,6 +102,12 @@ export function ChatView({
   const [search, setSearch] = useState<{ q: string; i: number } | null>(null);
   useEffect(() => setSearch(null), [conv.id]);
   const locked = e.isLocked(conv.id);
+  // Verified contact? (and warn if their safety code changed since)
+  const [verify, setVerify] = useState<'none' | 'verified' | 'changed'>('none');
+  useEffect(() => {
+    if (conv.peerId && conv.type === 'dm') void e.verifyState(conv.peerId).then(setVerify);
+    else setVerify('none');
+  }, [conv.id, conv.peerId, conv.type, e, e.version]);
   const petView = usePetView(conv.id);
 
   const events = e.eventsOf(conv.id);
@@ -423,7 +431,15 @@ export function ChatView({
             />
           </MoodBadge>
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-semibold">{title}</span>
+            <span className="flex min-w-0 items-center gap-1 text-[15px] font-semibold">
+              <span className="truncate">{title}</span>
+              {!isGroup && !self && conv.peerId && e.isSupporter(conv.peerId) && (
+                <span className="shrink-0 text-[13px]" title="Supporter" aria-label="Supporter">
+                  ☕
+                </span>
+              )}
+              {!isGroup && !self && verify === 'verified' && <ShieldCheck className="size-4 shrink-0 text-success" aria-label="Verified" />}
+            </span>
             <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[12.5px] text-muted">
               <span className="truncate">{subtitle}</span>
               {!typing.length && !self && !locked && <HereNow conv={conv.id} isGroup={isGroup} />}
@@ -563,6 +579,15 @@ export function ChatView({
         </div>
       )}
 
+      {verify === 'changed' && !locked && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-danger-soft px-4 py-1.5 text-[12.5px] text-danger">
+          <ShieldAlert className="size-4 shrink-0" />
+          <span className="flex-1">{title}'s safety code changed since you verified it. Compare it again in their info before sharing anything sensitive.</span>
+          <button type="button" onClick={onInfo} className="font-semibold underline">
+            Check
+          </button>
+        </div>
+      )}
       {!locked && <BirthdayBanner conv={conv.id} people={isGroup ? [...(group?.members.keys() ?? [])] : conv.peerId && !self ? [conv.peerId] : []} />}
       {search && !locked && (
         <div className="flex shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-2 sm:px-4">
@@ -830,6 +855,14 @@ function MessageList({
   ];
   let lastDay = '';
   let prev: StoredEvent | null = null;
+  // Which messages reply to which (for "2 replies" under a message).
+  const replies = new Map<string, string[]>();
+  for (const x of events) {
+    if (!x.replyTo || x.local.revoked) continue;
+    const list = replies.get(x.replyTo) ?? [];
+    list.push(x.id);
+    replies.set(x.replyTo, list);
+  }
   let skip = 0;
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
@@ -885,6 +918,7 @@ function MessageList({
     out.push(
       <div key={ev.id} className="rounded-lg transition-colors duration-700">
         <Message
+          replyIds={replies.get(ev.id)}
           album={album}
           event={ev}
           showSender={showSender}

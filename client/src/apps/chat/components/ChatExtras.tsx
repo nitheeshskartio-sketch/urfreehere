@@ -385,6 +385,7 @@ export function ForwardDialog({ ids, onClose, onDone }: { ids: string[]; onClose
   const e = useEngine();
   const [picked, setPicked] = useState<Set<ConvId>>(new Set());
   const [q, setQ] = useState('');
+  const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const convs = [...e.convs.values()]
     .filter((c) => !c.hidden && !c.joining && (c.type === 'group' ? e.group(c)?.members.has(e.me) && !e.group(c)?.deleted : e.contacts.get(c.peerId!)?.state === 'contact' || e.isSelfChat(c.id)))
@@ -399,7 +400,7 @@ export function ForwardDialog({ ids, onClose, onDone }: { ids: string[]; onClose
     });
   const send = async () => {
     setBusy(true);
-    await e.forward(ids, [...picked]);
+    await e.forward(ids, [...picked], comment);
     setBusy(false);
     e.toast(`Forwarded to ${picked.size} chat${picked.size === 1 ? '' : 's'}`, 'success');
     onDone?.();
@@ -421,6 +422,14 @@ export function ForwardDialog({ ids, onClose, onDone }: { ids: string[]; onClose
       }
     >
       <div className="p-3 sm:p-4">
+        <input
+          value={comment}
+          onChange={(ev) => setComment(ev.target.value)}
+          maxLength={2000}
+          placeholder="Add a message (optional)"
+          aria-label="Add a message"
+          className="mb-2 h-9 w-full rounded-md border border-line bg-panel px-3 text-sm placeholder:text-muted focus:border-accent focus:outline-none"
+        />
         <input
           value={q}
           onChange={(ev) => setQ(ev.target.value)}

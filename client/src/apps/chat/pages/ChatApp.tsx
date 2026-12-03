@@ -20,6 +20,9 @@ import { engine } from '../lib/engine';
 import { startNotifications } from '../lib/notify';
 import { useSeason } from '../../../site/season';
 import { UpdateGate } from '../../../site/UpdateGate';
+import { NewsView } from '../components/NewsView';
+import { PanicScreen } from '../components/PanicScreen';
+import { WhatsNew } from '../../../site/WhatsNew';
 import type { ScanTarget } from '../../../lib/qr';
 
 let started = false;
@@ -225,7 +228,8 @@ export default function ChatApp({ path }: { path: string }) {
     );
   }
 
-  const showList = desktop || !activeConv;
+  const newsOpen = route.conv === 'news';
+  const showList = desktop || (!activeConv && !newsOpen);
   const showChat = !!activeConv;
   const infoInline = wide && infoOpen && activeConv;
 
@@ -240,11 +244,17 @@ export default function ChatApp({ path }: { path: string }) {
       <div className="flex min-w-0 flex-1 overflow-hidden bg-canvas md:rounded-tl-lg md:border-l md:border-t md:border-line">
       {showList && (
         <aside className="flex w-full shrink-0 flex-col border-r border-line md:w-[320px] lg:w-[340px]">
-          <Sidebar activeId={activeConv?.id ?? null} onOpen={open} onDialog={setDialog} query={query} onQuery={setQuery} />
+          <Sidebar activeId={newsOpen ? 'news' : (activeConv?.id ?? null)} onOpen={open} onDialog={setDialog} query={query} onQuery={setQuery} />
         </aside>
       )}
 
-      {desktop && !activeConv && (
+      {newsOpen && !activeConv && (
+        <main className="min-w-0 flex-1">
+          <NewsView showBack={!desktop} onBack={() => navigate('/chat')} />
+        </main>
+      )}
+
+      {desktop && !activeConv && !newsOpen && (
         <main className="hidden flex-1 flex-col items-center justify-center bg-canvas p-8 text-center md:flex">
           <span className="flex size-16 items-center justify-center rounded-2xl bg-panel text-accent shadow-card">
             <MessagesSquare className="size-8" />
@@ -303,6 +313,8 @@ export default function ChatApp({ path }: { path: string }) {
       <VoiceCallLayer />
       <IncomingCallPrompt />
       <IdleLock enabled={e.settings.idleLock} onLock={() => e.relockChats()} />
+      <PanicScreen />
+      <WhatsNew />
       {/* A new deploy: everyone refreshes (after a call ends, if they're in one). */}
       <UpdateGate hold={inCall} beforeReload={() => e.saveNow()} />
     </div>

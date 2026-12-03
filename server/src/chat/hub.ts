@@ -19,6 +19,7 @@ import { bannedIds, settings } from '../settings.js';
 import { PushService } from './push.js';
 import { fetchPreview, type LinkPreview } from './preview.js';
 import { Mailbox } from './mailbox.js';
+import { initNews, reactNews } from '../news.js';
 
 /**
  * Humble signaling hub (Socket.IO namespace "/chat").
@@ -198,6 +199,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
 
   const push = new PushService({ accounts: opts.accounts, production: opts.production, ...opts.push });
   const mailbox = new Mailbox(opts.accounts, opts.production);
+  initNews(opts.accounts);
 
   const deliverPending = (groupId: string, toUserId?: string) => {
     for (const req of invites.pendingFor(groupId)) {
@@ -363,6 +365,18 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     });
 
     /** A message for someone whose app is closed: push "X sent you a message". */
+    // --- Official Humble chat: react to a post ------------------------------------
+    socket.on('news:react', async (payload: unknown, ackFn: unknown) => {
+      const ack = ackOf(ackFn);
+      const s = authed(ack);
+      if (!s || !bucket.take()) return;
+      const p = (payload ?? {}) as { id?: unknown; emoji?: unknown };
+      if (typeof p.id !== 'string' || (p.emoji !== null && typeof p.emoji !== 'string')) return ack({ ok: false, error: 'INVALID' });
+      if (!(await reactNews(p.id, s.userId, p.emoji as string | null))) return ack({ ok: false, error: 'INVALID' });
+      nsp.emit('news:changed');
+      ack({ ok: true });
+    });
+
     // --- Mailbox: locked messages for people who are offline -----------------
     socket.on('mail:put', async (payload: unknown, ackFn: unknown) => {
       const ack = ackOf(ackFn);
@@ -723,6 +737,8 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     onlineGroups: () => groupMembers.size,
     inviteCount: () => invites.count(),
     relayStats: () => ({ enabled: opts.relayMbPerHour > 0, mbPerUserPerHour: opts.relayMbPerHour, mbLastHour: Math.round((relayedBytes / 1048576) * 10) / 10 }),
+    /** The official Humble chat changed: open apps fetch it again. */
+    newsChanged: () => nsp.emit('news:changed'),
     /** Admin reset someone's likes and dislikes: tell them and everyone watching them right away. */
     forgetPush: (userId: string) => push.forgetUser(userId),
     meterReset(userId: string, at: number) {

@@ -38,6 +38,8 @@ export interface AccountDoc {
   meterResetAt?: Date;
   /** Listed in other people's "People on Humble" suggestions. Missing means yes. */
   discoverable?: boolean;
+  /** Bought the admin a coffee: shows a ☕ badge (set by the admin only). */
+  supporter?: boolean;
 }
 
 export interface AccountLinks {
@@ -56,6 +58,8 @@ export interface PublicProfile {
   updatedAt: number;
   /** Likes and dislikes given to this person before this time don't count (admin reset). */
   meterResetAt?: number;
+  /** ☕ supporter badge (only the admin sets it). */
+  supporter?: boolean;
 }
 
 export interface ProfileInput {
@@ -104,6 +108,7 @@ export function toPublic(doc: AccountDoc): PublicProfile {
     ...(doc.boxKey ? { boxKey: doc.boxKey } : {}),
     updatedAt: doc.updatedAt.getTime(),
     ...(doc.meterResetAt ? { meterResetAt: doc.meterResetAt.getTime() } : {}),
+    ...(doc.supporter ? { supporter: true } : {}),
   };
 }
 
@@ -244,6 +249,10 @@ export class AccountStore {
 
   /** Resets the inactivity countdown. */
   /** Admin: likes and dislikes this person received so far stop counting. Returns the reset time. */
+  async setSupporter(userId: string, on: boolean): Promise<boolean> {
+    return (await this.col.updateOne({ _id: userId }, on ? { $set: { supporter: true } } : { $unset: { supporter: '' } })).matchedCount === 1;
+  }
+
   async resetMeter(userId: string): Promise<number | null> {
     const at = new Date();
     const r = await this.col.updateOne({ _id: userId }, { $set: { meterResetAt: at } });

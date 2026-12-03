@@ -43,6 +43,7 @@ import type {
   LinkPreview,
 } from './types';
 import { REACTIONS } from './types';
+import { sha256 } from './cryptoCompat';
 import { boxKeyFromSeed, isBoxKey, mailboxSupported, open, randomBoxKey, seal, type BoxKey } from './mailbox';
 
 const MAX_SESSIONS = 40;
@@ -107,6 +108,10 @@ const rank: Record<ReceiptStatus, number> = { delivered: 1, read: 2 };
 /** "Delete for everyone" is allowed this long after sending (plus clock tolerance on receivers). */
 export const DELETE_FOR_EVERYONE_MS = 5000;
 const DELETE_TOLERANCE_MS = 2000;
+/** Kinds that can carry a "Forwarded" count. */
+const FORWARDABLE = new Set<EventKind>(['text', 'image', 'file', 'location', 'gif']);
+/** The longest delete-for-everyone limit the admin can choose (1 day). */
+const MAX_DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** An account must be missing from the directory this long before chats with it are purged. */
 const PURGE_AFTER_MISSING_MS = 24 * 60 * 60 * 1000;
 
@@ -158,6 +163,14 @@ function stripEvent(e: StoredEvent): ChatEvent {
 }
 
 /** Plays the full-screen emoji animation (listened to by the chat app). */
+/** A post in the official Humble chat. */
+export interface NewsPost {
+  id: string;
+  text: string;
+  at: number;
+  reactions: Record<string, string[]>;
+}
+
 /** A starred message: its own copy, kept on this device after the original expires. */
 export interface StarredItem {
   id: string;
@@ -270,6 +283,16 @@ function validPreview(v: unknown): boolean {
   return true;
 }
 
+/** A message for previews and notifications: spoilers hidden, formatting marks dropped. */
+export function plainPreview(text: string): string {
+  return text
+    .replace(/\|\|[^|\n]+?\|\|/g, '▒▒▒▒')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/(?<![\p{L}\p{N}*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\p{L}\p{N}*])/gu, '$1')
+    .replace(/(?<![\p{L}\p{N}_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/(?<![\p{L}\p{N}~])~(?!\s)([^~\n]+?)(?<!\s)~(?![\p{L}\p{N}~])/gu, '$1');
+}
+
 /** A single emoji (with skin tone or joiners), nothing else: for any-emoji reactions. */
 export function isOneEmoji(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= 16 && /\p{Extended_Pictographic}/u.test(v) && !/[\p{L}\p{N}<>\s]/u.test(v);
@@ -285,6 +308,9 @@ export function validBirthday(v: unknown): string | null {
 
 /** Structural validation for any event received from a peer. */
 function validEvent(e: unknown): e is ChatEvent {
+  const fx = (e as { body?: Record<string, unknown> } | null)?.body;
+  // "Forwarded" count: a whole number, 1–999.
+  if (fx && fx.fwd !== undefined && !(Number.isInteger(fx.fwd) && (fx.fwd as number) >= 1 && (fx.fwd as number) <= 999)) return false;
   const x = e as ChatEvent | null;
   if (!x || x.v !== 1 || typeof x.id !== 'string' || x.id.length > 64 || typeof x.conv !== 'string' || !CONV_RE.test(x.conv)) return false;
   if (typeof x.author !== 'string' || !USER_ID_RE.test(x.author)) return false;
@@ -492,6 +518,18 @@ export class ChatEngine {
   typing = new Map<ConvId, Map<UserId, number>>();
   /** Who has this chat open right now (from their "here" pings), until when. */
   here = new Map<ConvId, Map<UserId, number>>();
+  /** Every edit of a message (oldest first), for "edited" → history. */
+  private editHistory = new Map<string, { author: UserId; text: string; ts: number }[]>();
+  /** Forwarding: how many times what I'm sending now was forwarded (set while forwarding). */
+  private fwdTag: number | null = null;
+  /** Contacts I verified in person: their safety code at that time. */
+  private verified = new Map<UserId, string>();
+  private safetyCodes = new Map<string, string>();
+  /** ☕ supporters, as the account directory says (never from someone's own profile). */
+  private supporters = new Set<UserId>();
+  /** The official Humble chat. */
+  news: NewsPost[] = [];
+  newsSeenAt = 0;
   /** Poll votes: poll id → voter → their current choices (latest wins). */
   pollVotes = new Map<string, Map<UserId, { choices: number[]; ts: number }>>();
   /** The shared pet per direct chat (latest choice wins), and what both people did with it. */
@@ -542,6 +580,8 @@ export class ChatEngine {
   myStickers: string[] = [];
   /** "Send later" messages waiting on this device (sent when due while the app is open). */
   scheduled: ScheduledMessage[] = [];
+  /** How long after sending I can still delete for everyone (site setting, default 1 hour). */
+  deleteWindowMs = 60 * 60 * 1000;
   /** Messages are removed 3 days after they're sent. The site admin can switch it off (site setting `messageExpiry`). */
   expiryOn = true;
   /** Accounts found deleted from the directory: left out of every group (see deriveGroup). */
@@ -720,6 +760,9 @@ export class ChatEngine {
       for (const [k, v] of Object.entries((await db.get<Record<string, number>>('kv', 'missingSince')) ?? {})) this.missingSince.set(k, v);
       for (const id of (await db.get<UserId[]>('kv', 'goneUsers')) ?? []) this.goneUsers.add(id);
       this.expiryOn = (await db.get<boolean>('kv', 'expiryOn')) ?? true;
+      this.deleteWindowMs = (await db.get<number>('kv', 'deleteWindowMs')) ?? this.deleteWindowMs;
+      for (const [k, v] of Object.entries((await db.get<Record<string, string>>('kv', 'verified')) ?? {})) this.verified.set(k, v);
+      this.newsSeenAt = (await db.get<number>('kv', 'newsSeenAt')) ?? 0;
       this.scheduled = (await db.get<ScheduledMessage[]>('kv', 'scheduled')) ?? [];
       this.myStickers = (await db.get<string[]>('kv', 'myStickers')) ?? [];
       this.starred = (await db.get<StarredItem[]>('kv', 'starred')) ?? [];
@@ -829,6 +872,8 @@ export class ChatEngine {
   private async onAuthed(account: AccountInfo | null, enabled: boolean, links: AccountLinks | null = null) {
     this.accountsEnabled = enabled;
     if (account?.meterResetAt && this.identity) this.setMeterReset(this.identity.userId, account.meterResetAt);
+    if (this.identity) account?.supporter ? this.supporters.add(this.identity.userId) : this.supporters.delete(this.identity.userId);
+    void this.fetchNews();
     let loginDone: ((r: 'found') => void) | null = null;
     if (this.authMode === 'login') {
       const waiter = this.loginWaiter;
@@ -923,6 +968,8 @@ export class ChatEngine {
       // The ID is derived from the key, so the server can't hand out a wrong key unnoticed.
       if (!(await keyMatchesId(p.publicKey, p.userId))) continue;
       found.add(p.userId);
+      if (p.supporter) this.supporters.add(p.userId);
+      else this.supporters.delete(p.userId);
       this.directoryKeys.set(p.userId, p.publicKey as PublicJwk);
       this.setMeterReset(p.userId, p.meterResetAt);
       this.setProfile(p.userId, p);
@@ -987,6 +1034,7 @@ export class ChatEngine {
       onRelay: (from, data) => this.onRelay(from, data),
       onMeterReset: (userId, at) => this.setMeterReset(userId, at),
       onMail: () => void this.fetchMail(),
+      onNews: () => void this.fetchNews(),
       },
       () => ({ mode: this.authMode, profile: this.profile, deviceId: this.deviceId }),
     );
@@ -1057,6 +1105,12 @@ export class ChatEngine {
     } else if (e.kind === 'edit' && !e.local.deleted) {
       const cur = this.edits.get(String(b.target));
       if (!cur || cur.ts <= e.ts) this.edits.set(String(b.target), { author: e.author, text: String(b.text), ts: e.ts });
+      const hist = this.editHistory.get(String(b.target)) ?? [];
+      if (!hist.some((h) => h.ts === e.ts && h.text === b.text)) {
+        hist.push({ author: e.author, text: String(b.text), ts: e.ts });
+        hist.sort((x, y) => x.ts - y.ts);
+        this.editHistory.set(String(b.target), hist);
+      }
     } else if (e.kind === 'promise-reply' && !e.local.deleted) {
       const list = this.promiseReplies.get(String(b.target)) ?? [];
       list.push({ author: e.author, answer: b.answer as PromiseAnswer, ts: e.ts });
@@ -1103,7 +1157,8 @@ export class ChatEngine {
   private applyRevocation(target: StoredEvent) {
     const rv = this.revocations.get(target.id);
     if (!rv || target.local.revoked || rv.author !== target.author || !isMessage(target)) return;
-    if (rv.ts - target.ts > DELETE_FOR_EVERYONE_MS + DELETE_TOLERANCE_MS || rv.ts < target.ts) return;
+    // The site admin picks the limit (up to a day); a delete that arrives later than that is ignored.
+    if (rv.ts - target.ts > MAX_DELETE_WINDOW_MS + DELETE_TOLERANCE_MS || rv.ts < target.ts) return;
     if (target.kind === 'image' || target.kind === 'file') void this.dropFile(String((target.body as Record<string, unknown>).fileId));
     target.body = {};
     target.local.revoked = true;
@@ -1239,7 +1294,7 @@ export class ChatEngine {
     const b = e.body as Record<string, unknown>;
     switch (e.kind) {
       case 'text':
-        return this.textOf(e);
+        return plainPreview(this.textOf(e));
       case 'image':
         return b.sticker === true ? 'Sticker' : b.caption ? `Photo: ${b.caption}` : 'Photo';
       case 'file':
@@ -1634,7 +1689,11 @@ export class ChatEngine {
     try {
       const res = await fetch(`${SITE_BASE}/api/site`);
       if (!res.ok) return;
-      const s = (await res.json()) as { messageExpiry?: boolean };
+      const s = (await res.json()) as { messageExpiry?: boolean; deleteWindowSec?: number };
+      if (typeof s.deleteWindowSec === 'number' && s.deleteWindowSec > 0) {
+        this.deleteWindowMs = Math.min(MAX_DELETE_WINDOW_MS, s.deleteWindowSec * 1000);
+        void db.put('kv', this.deleteWindowMs, 'deleteWindowMs');
+      }
       const on = s.messageExpiry !== false;
       if (on === this.expiryOn) return;
       this.expiryOn = on;
@@ -2115,7 +2174,7 @@ export class ChatEngine {
     if (!c) return;
     // Nothing is read while the tab is in the background; it happens when the user comes back.
     if (document.visibilityState !== 'visible') return;
-    if (c.unread || c.mentioned) this.saveConv({ ...c, unread: 0, mentioned: false });
+    if (c.unread || c.mentioned || c.markedUnread) this.saveConv({ ...c, unread: 0, mentioned: false, markedUnread: false });
     const accepted = conv.startsWith('g:') || this.contacts.get(c.peerId!)?.state === 'contact';
     if (!accepted || document.visibilityState !== 'visible') return this.notify();
     for (const e of this.events.get(conv) ?? []) {
@@ -2168,6 +2227,7 @@ export class ChatEngine {
   }
 
   private async makeEvent(conv: ConvId, kind: EventKind, body: Record<string, unknown>, replyTo: string | null = null): Promise<ChatEvent> {
+    if (this.fwdTag !== null && FORWARDABLE.has(kind)) body = { ...body, fwd: this.fwdTag };
     const unsigned = { v: 1 as const, id: randomId(), conv, author: this.me, seq: this.nextSeq(conv), ts: Date.now(), kind, body, replyTo };
     return { ...unsigned, sig: await sign(this.identity!, eventSignable(unsigned)) };
   }
@@ -2286,6 +2346,144 @@ export class ChatEngine {
         this.toast(`Couldn't prepare ${file.name}.`, 'error');
       }
     }
+  }
+
+  // ----------------------------------------------------- small helpers
+
+  /** "Mark as unread": the chat stays bold until opened. */
+  markUnread(conv: ConvId) {
+    const c = this.convs.get(conv);
+    if (!c) return;
+    if (this.activeConv === conv) this.activeConv = null;
+    this.saveConv({ ...c, markedUnread: true });
+    this.notify();
+  }
+
+  /** Stop (or start again) notifications from one person in a group. */
+  toggleMuteMember(conv: ConvId, userId: UserId) {
+    const c = this.convs.get(conv);
+    if (!c) return;
+    const list = c.mutedMembers ?? [];
+    this.saveConv({ ...c, mutedMembers: list.includes(userId) ? list.filter((u) => u !== userId) : [...list, userId] });
+    this.notify();
+  }
+
+  isMemberMuted(conv: ConvId, userId: UserId) {
+    return !!this.convs.get(conv)?.mutedMembers?.includes(userId);
+  }
+
+  /** Every version of an edited message, oldest first (the original included). */
+  editHistoryOf(e: StoredEvent): { text: string; ts: number }[] {
+    const original = String((e.body as Record<string, unknown>).text ?? '');
+    return [{ text: original, ts: e.ts }, ...(this.editHistory.get(e.id) ?? []).filter((h) => h.author === e.author).map((h) => ({ text: h.text, ts: h.ts }))];
+  }
+
+  /** My 5 quick reactions (id for the built-in ones, else the emoji itself). */
+  quickReactions(): { id: Reaction; emoji: string; label: string }[] {
+    const list = this.settings.quickReactions?.length === 5 ? this.settings.quickReactions : REACTIONS.map((r) => r.emoji);
+    return list.map((em) => {
+      const q = REACTIONS.find((r) => r.emoji === em);
+      return q ? { id: q.id, emoji: q.emoji, label: q.label } : { id: em, emoji: em, label: em };
+    });
+  }
+
+  isSupporter(userId: UserId) {
+    return this.supporters.has(userId);
+  }
+
+  // ------------------------------------------------ connection doctor
+
+  /** What the connection check needs to know. */
+  diagnostics() {
+    return {
+      net: this.net,
+      ice: this.signaling?.ice ?? null,
+      mailbox: mailboxSupported && !!this.box && this.profile?.boxKey === this.box.pub,
+      pushWanted: this.settings.desktopNotifications,
+    };
+  }
+
+  /** Can I reach my mailbox right now? */
+  async mailboxReachable(): Promise<boolean> {
+    if (!this.signaling) return false;
+    try {
+      await this.signaling.mailFetch();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // -------------------------------------------------- verify a contact
+
+  /**
+   * A 60-digit safety code from both people's chat IDs and mailbox keys (the
+   * same on both phones). Compare it in person; if it matches, mark verified.
+   */
+  async safetyCode(peer: UserId): Promise<string | null> {
+    if (!this.identity) return null;
+    const mine = `${this.me}:${this.profile?.boxKey ?? ''}`;
+    const theirs = `${peer}:${this.profiles.get(peer)?.boxKey ?? ''}`;
+    const key = [mine, theirs].sort().join('|');
+    const cached = this.safetyCodes.get(key);
+    if (cached) return cached;
+    const hash = await sha256(new TextEncoder().encode(`humble-safety-v1|${key}`));
+    let digits = '';
+    for (let i = 0; i < 30; i++) digits += String(((hash[i] << 8) | hash[(i + 1) % hash.length]) % 100).padStart(2, '0');
+    this.safetyCodes.set(key, digits);
+    return digits;
+  }
+
+  /** none: never verified · verified: still matches · changed: their keys changed since. */
+  async verifyState(peer: UserId): Promise<'none' | 'verified' | 'changed'> {
+    const saved = this.verified.get(peer);
+    if (!saved) return 'none';
+    return saved === (await this.safetyCode(peer)) ? 'verified' : 'changed';
+  }
+
+  async setVerified(peer: UserId, on: boolean) {
+    if (on) {
+      const code = await this.safetyCode(peer);
+      if (code) this.verified.set(peer, code);
+    } else this.verified.delete(peer);
+    await db.put('kv', Object.fromEntries(this.verified), 'verified');
+    this.notify();
+  }
+
+  // ------------------------------------------------ official Humble chat
+
+  async fetchNews() {
+    try {
+      const res = await fetch(`${SITE_BASE}/api/news`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const j = (await res.json()) as { posts?: NewsPost[] };
+      if (Array.isArray(j.posts)) {
+        this.news = j.posts.filter((p) => typeof p?.id === 'string' && typeof p.text === 'string').slice(-50);
+        this.notify();
+      }
+    } catch {
+      /* offline */
+    }
+  }
+
+  newsUnread(): number {
+    return this.news.filter((p) => p.at > this.newsSeenAt).length;
+  }
+
+  markNewsSeen() {
+    const last = this.news[this.news.length - 1]?.at ?? 0;
+    if (last <= this.newsSeenAt) return;
+    this.newsSeenAt = last;
+    void db.put('kv', last, 'newsSeenAt');
+    this.notify();
+  }
+
+  async reactNews(id: string, emoji: string) {
+    const post = this.news.find((p) => p.id === id);
+    const mine = post && Object.entries(post.reactions).find(([, who]) => who.includes(this.me))?.[0];
+    const ok = await this.signaling?.newsReact(id, mine === emoji ? null : emoji);
+    if (!ok) return this.toast("Couldn't react. Try again when you're online.", 'error');
+    await this.fetchNews();
   }
 
   // ---------------------------------------------------------- send later
@@ -3168,8 +3366,9 @@ export class ChatEngine {
   }
 
   /** Sends copies of messages to other chats. Photos and files need to be on this device. */
-  async forward(ids: string[], convs: ConvId[]) {
+  async forward(ids: string[], convs: ConvId[], comment = '') {
     let skipped = 0;
+    if (comment.trim()) for (const conv of convs) await this.sendText(conv, comment);
     const list = ids.map((id) => this.byId.get(id)).filter((x): x is StoredEvent => !!x && isMessage(x) && !x.local.revoked).sort((a, b) => a.ts - b.ts);
     for (const conv of convs) {
       for (const x of list) {
@@ -3178,6 +3377,8 @@ export class ChatEngine {
           skipped++;
           continue;
         }
+        this.fwdTag = Math.min(999, (Number(b.fwd) || 0) + 1);
+        try {
         if (x.kind === 'text') await this.sendText(conv, this.textOf(x));
         else if (x.kind === 'gif') await this.sendGif(conv, { id: String(b.id), url: String(b.url), width: Number(b.width), height: Number(b.height), title: b.title as string | undefined }, !!b.sticker);
         else if (x.kind === 'location') await this.sendLocation(conv, b as unknown as LocationBody);
@@ -3190,6 +3391,9 @@ export class ChatEngine {
           }
           await this.sendFiles(conv, [new File([rec.blob], fb.name, { type: fb.type })], x.kind === 'image' ? 'image' : 'document', fb.caption ?? '');
         } else skipped++;
+        } finally {
+          this.fwdTag = null;
+        }
       }
     }
     if (skipped) this.toast(`${skipped} item${skipped === 1 ? " couldn't" : "s couldn't"} be forwarded (secret, view once, calls, or files not on this device).`);
@@ -3495,7 +3699,7 @@ export class ChatEngine {
   /** Seconds left to delete one of my messages for everyone (0 = too late). */
   deleteWindowLeft(e: StoredEvent): number {
     if (e.author !== this.me || !isMessage(e) || e.local.revoked || this.isSelfChat(e.conv)) return 0;
-    return Math.max(0, DELETE_FOR_EVERYONE_MS - (Date.now() - e.ts));
+    return Math.max(0, this.deleteWindowMs - (Date.now() - e.ts));
   }
 
   /** Deletes for everyone within 5 seconds of sending; afterwards only for me. Returns what happened. */
