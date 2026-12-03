@@ -223,13 +223,17 @@ export function ChatView({
   const lastId = events[events.length - 1]?.id;
   const lastMine = events[events.length - 1]?.author === e.me;
   const seenLast = useRef<string | undefined>(undefined);
+  const pinUntil = useRef(0);
   useLayoutEffect(() => {
-    const key = `${conv.id}:${lastId}`;
-    if (seenLast.current === key) return;
-    seenLast.current = key;
     const el = scroller.current;
-    if (!el) return;
-    if (lastMine) atBottom.current = true;
+    const key = `${conv.id}:${lastId}`;
+    if (!el || seenLast.current === key) return;
+    const opened = !seenLast.current?.startsWith(`${conv.id}:`);
+    seenLast.current = key;
+    // Opening a chat (or sending) always starts at the newest message, and
+    // stays there while the chat finishes drawing (until you scroll yourself).
+    if (opened || lastMine) atBottom.current = true;
+    if (opened) pinUntil.current = Date.now() + 2000;
     if (atBottom.current) el.scrollTop = el.scrollHeight;
   });
 
@@ -240,19 +244,49 @@ export function ChatView({
     const el = scroller.current;
     const inner = content.current;
     if (!el || !inner || typeof ResizeObserver === 'undefined') return;
+    const pinned = () => Date.now() < pinUntil.current;
     const ro = new ResizeObserver(() => {
-      if (atBottom.current) el.scrollTop = el.scrollHeight;
+      if (atBottom.current || pinned()) el.scrollTop = el.scrollHeight;
     });
     ro.observe(inner);
     ro.observe(el);
-    return () => ro.disconnect();
+    // Just opened: make sure it ends at the bottom, whatever loads late.
+    const timers = [100, 400, 1000, 1900].map((ms) =>
+      window.setTimeout(() => {
+        if (pinned()) el.scrollTop = el.scrollHeight;
+        // Unread messages above? Show the "N unread" button.
+        const line = document.getElementById('unread-divider');
+        setUnreadAbove(!line || line.getBoundingClientRect().bottom < el.getBoundingClientRect().top);
+      }, ms),
+    );
+    // You scrolling (wheel, touch, keys, scrollbar) ends that.
+    const release = () => (pinUntil.current = 0);
+    el.addEventListener('wheel', release, { passive: true });
+    el.addEventListener('touchstart', release, { passive: true });
+    el.addEventListener('mousedown', release);
+    el.addEventListener('keydown', release);
+    return () => {
+      ro.disconnect();
+      timers.forEach((t) => window.clearTimeout(t));
+      el.removeEventListener('wheel', release);
+      el.removeEventListener('touchstart', release);
+      el.removeEventListener('mousedown', release);
+      el.removeEventListener('keydown', release);
+    };
   }, [conv.id, locked]);
 
   const onScroll = () => {
     const el = scroller.current!;
+    if (Date.now() < pinUntil.current) {
+      // Still opening: stay at the bottom.
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
+      atBottom.current = true;
+      setShowJump(false);
+      return;
+    }
     // Is the "unread messages" line above what's on screen?
     const line = document.getElementById('unread-divider');
-    setUnreadAbove(!!line && line.getBoundingClientRect().bottom < el.getBoundingClientRect().top);
+    setUnreadAbove(!line || line.getBoundingClientRect().bottom < el.getBoundingClientRect().top);
     // Near the top: draw the next older page.
     if (el.scrollTop < 300 && start > 0) loadOlder();
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;

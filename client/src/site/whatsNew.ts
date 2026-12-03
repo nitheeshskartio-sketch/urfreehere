@@ -1,17 +1,9 @@
 /**
  * "What's new": shown once after updating to a version listed here.
- * Add an entry with every release (newest first). Keep it short and friendly.
+ * Add an entry only for releases with new features (newest first); bug-fix
+ * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
-  '2.6': [
-    '⬇️ Chats open right at the bottom, even when stickers and long messages are still loading',
-  ],
-  '2.5': [
-    '⬇️ Chats open at your newest message. Tap "N unread" to go to the first unread one',
-  ],
-  '2.4': [
-    '⬇️ Sending a message always takes you to the bottom of the chat, even after jumping to unread messages',
-  ],
   '2.3': [
     '📰 The official Humble chat: news from us, react to let us know what you think',
     '✍️ Formatting: *bold*, _italic_, ~strike~, `code`, "- " lists and ||spoilers||',
