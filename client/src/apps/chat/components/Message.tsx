@@ -1018,25 +1018,41 @@ function LongText({ text, tags = [], term = '' }: { text: string; tags?: string[
 /** Edits a sent text in place. Enter saves, Escape cancels. */
 function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text: string) => void; onCancel: () => void }) {
   const [value, setValue] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // Grow with the text (wrapped lines included), up to about 10 lines, then scroll.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, 260)}px`;
+  }, [value]);
+  // Start with the cursor at the end of the text.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   return (
-    <div className="min-w-[220px]">
+    <div className="w-[min(420px,72vw)] max-w-full">
       <textarea
-        autoFocus
+        ref={ref}
         value={value}
         onChange={(ev) => setValue(ev.target.value)}
         onKeyDown={(ev) => {
           if (ev.key === 'Escape') onCancel();
-          if (ev.key === 'Enter' && !ev.shiftKey) {
+          if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) {
             ev.preventDefault();
             if (value.trim()) onSave(value);
           }
         }}
-        rows={Math.min(6, Math.max(1, value.split('\n').length))}
+        rows={1}
         maxLength={8000}
         aria-label="Edit message"
-        className="chat-text w-full resize-none rounded border border-accent bg-panel px-2 py-1 focus:outline-none"
+        className="chat-text block w-full resize-none overflow-y-auto rounded border border-accent bg-panel px-2 py-1.5 leading-snug [overflow-wrap:anywhere] focus:outline-none"
       />
-      <div className="mt-1 flex justify-end gap-1">
+      <div className="mt-1 flex items-center justify-end gap-1">
+        <span className="mr-auto text-[11.5px] text-muted">Enter to save · Esc to cancel</span>
         <button type="button" onClick={onCancel} className="rounded p-1 text-muted hover:bg-subtle hover:text-ink" aria-label="Cancel editing">
           <X className="size-4" />
         </button>

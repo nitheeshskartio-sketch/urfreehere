@@ -260,6 +260,7 @@ export function ChatView({
     if (line) {
       line.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
       atBottom.current = false;
+      unreadJumped.current = unreadMark.id;
       return;
     }
     const i = events.findIndex((x) => x.id === unreadMark.id);
@@ -267,11 +268,22 @@ export function ChatView({
   };
   const toUnreadRef = useRef(toUnread);
   toUnreadRef.current = toUnread;
+  // Jump to the "unread messages" line once, when the chat opens (not again when new messages arrive).
+  const unreadJumped = useRef<string | null>(null);
   useEffect(() => {
-    if (!unreadMark || unreadMark.conv !== conv.id) return;
+    if (!unreadMark || unreadMark.conv !== conv.id || unreadJumped.current === unreadMark.id) return;
     const t = window.setTimeout(() => toUnreadRef.current(), 60);
     return () => window.clearTimeout(t);
   }, [unreadMark, start]); // eslint-disable-line react-hooks/exhaustive-deps
+  // I sent something: I've caught up, so the "unread" line goes and the chat stays at the bottom.
+  const lastIsMine = events.length > 0 && events[events.length - 1].author === e.me;
+  const lastEventId = events[events.length - 1]?.id;
+  useEffect(() => {
+    if (lastIsMine && unreadMark && lastEventId !== unreadMark.id) {
+      setUnreadMark(null);
+      setUnreadAbove(false);
+    }
+  }, [lastEventId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pendingJump && flash(pendingJump)) setPendingJump(null);
   }, [pendingJump, start]); // eslint-disable-line react-hooks/exhaustive-deps
