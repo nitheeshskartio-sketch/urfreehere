@@ -18,6 +18,7 @@ import { InviteStore, type InvitePreview, type JoinRequest } from './invites.js'
 import { bannedIds, settings } from '../settings.js';
 import { PushService } from './push.js';
 import { fetchPreview, type LinkPreview } from './preview.js';
+import { Mailbox } from './mailbox.js';
 
 /**
  * Humble signaling hub (Socket.IO namespace "/chat").
@@ -196,6 +197,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
   };
 
   const push = new PushService({ accounts: opts.accounts, production: opts.production, ...opts.push });
+  const mailbox = new Mailbox(opts.accounts, opts.production);
 
   const deliverPending = (groupId: string, toUserId?: string) => {
     for (const req of invites.pendingFor(groupId)) {
@@ -361,6 +363,46 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     });
 
     /** A message for someone whose app is closed: push "X sent you a message". */
+    // --- Mailbox: locked messages for people who are offline -----------------
+    socket.on('mail:put', async (payload: unknown, ackFn: unknown) => {
+      const ack = ackOf(ackFn);
+      const s = authed(ack);
+      if (!s) return;
+      const p = (payload ?? {}) as { to?: unknown; env?: unknown };
+      if (!isUserId(p.to) || p.to === s.userId || typeof p.env !== 'string' || !p.env.startsWith('v1.')) return ack({ ok: false, error: 'INVALID' });
+      if (bannedIds.has(s.userId)) return ack({ ok: false, error: 'BANNED' });
+      try {
+        const r = await mailbox.put(s.userId, p.to, p.env);
+        if ('error' in r) return ack({ ok: false, error: r.error });
+        // Online: tell their app to collect it now.
+        sessions.get(p.to)?.socket.emit('mail:new');
+        ack({ ok: true, id: r.id });
+      } catch {
+        ack({ ok: false, error: 'UNAVAILABLE' });
+      }
+    });
+
+    socket.on('mail:fetch', async (_p: unknown, ackFn: unknown) => {
+      const ack = ackOf(ackFn);
+      const s = authed(ack);
+      if (!s) return;
+      try {
+        ack({ ok: true, mail: await mailbox.fetch(s.userId) });
+      } catch {
+        ack({ ok: false, error: 'UNAVAILABLE' });
+      }
+    });
+
+    socket.on('mail:ack', async (payload: unknown, ackFn: unknown) => {
+      const ack = ackOf(ackFn);
+      const s = authed(ack);
+      if (!s) return;
+      const ids = (payload as { ids?: unknown } | null)?.ids;
+      if (!Array.isArray(ids)) return ack({ ok: false, error: 'INVALID' });
+      await mailbox.ack(s.userId, ids as string[]).catch(() => {});
+      ack({ ok: true });
+    });
+
     /** Link preview for a URL the sender typed (only when they turned previews on). */
     socket.on('link:preview', async (payload: unknown, ackFn: unknown) => {
       const ack = ackOf(ackFn);

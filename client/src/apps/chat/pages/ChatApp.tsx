@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, Info, LoaderCircle, LockKeyhole, MessagesSqua
 import { Button } from '../../../ui/Button';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { BlastHost } from '../components/Effects';
-import { IncomingCallPrompt, VoiceCallLayer } from '../components/VoiceCall';
+import { IncomingCallPrompt, VoiceCallLayer, useCall } from '../components/VoiceCall';
 import { IdleLock } from '../components/IdleLock';
 import { LoginCodeDialog } from '../components/LoginCode';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +19,7 @@ import { useEngine, useMediaQuery } from '../hooks';
 import { engine } from '../lib/engine';
 import { startNotifications } from '../lib/notify';
 import { useSeason } from '../../../site/season';
+import { UpdateGate } from '../../../site/UpdateGate';
 import type { ScanTarget } from '../../../lib/qr';
 
 let started = false;
@@ -39,6 +40,7 @@ const convPath = (id: string) => `/chat/c/${encodeURIComponent(id)}`;
 export default function ChatApp({ path }: { path: string }) {
   const e = useEngine();
   const season = useSeason(e.settings.seasonal !== false);
+  const inCall = !!useCall();
 
   // No browser right-click menu (and so no "Inspect") anywhere in the chat app:
   // right-click opens the app's own actions instead. The usual developer-tools
@@ -301,6 +303,8 @@ export default function ChatApp({ path }: { path: string }) {
       <VoiceCallLayer />
       <IncomingCallPrompt />
       <IdleLock enabled={e.settings.idleLock} onLock={() => e.relockChats()} />
+      {/* A new deploy: everyone refreshes (after a call ends, if they're in one). */}
+      <UpdateGate hold={inCall} beforeReload={() => e.saveNow()} />
     </div>
   );
 }

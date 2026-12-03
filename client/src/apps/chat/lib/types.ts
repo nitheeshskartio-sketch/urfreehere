@@ -17,6 +17,8 @@ export interface Profile {
   avatar: AvatarRef;
   /** "MM-DD" (no year). Contacts see 🎂 and confetti on the day. */
   birthday?: string | null;
+  /** Key others lock mailbox messages with (P-256 public key, base64url). */
+  boxKey?: string | null;
   updatedAt: number;
 }
 
@@ -134,6 +136,8 @@ export interface StoredEvent extends ChatEvent {
     revoked?: boolean;
     /** A view-once message that was opened (receiver) or opened by everyone (sender): content removed. */
     opened?: boolean;
+    /** Left (locked) in these people's mailboxes because they weren't connected. */
+    mailed?: UserId[];
     /** Handed to at least one peer's data channel. */
     sent?: boolean;
     /** A received hug whose animation has been shown. */

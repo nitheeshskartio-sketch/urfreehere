@@ -65,6 +65,8 @@ export interface SignalingHandlers {
   onRelay(from: UserId, data: unknown): void;
   /** The admin cleared someone's likes and dislikes. */
   onMeterReset(userId: UserId, at: number): void;
+  /** Mail is waiting in the mailbox. */
+  onMail(): void;
 }
 
 const BASE: string = import.meta.env.VITE_SIGNALING_URL || '';
@@ -122,6 +124,7 @@ export class ChatSignaling {
     this.socket.on('group:join-request', (req: JoinRequest) => handlers.onJoinRequest(req));
     this.socket.on('invite:result', (r: InviteResult) => handlers.onInviteResult(r));
     this.socket.on('relay', (p: { from: UserId; data: unknown }) => handlers.onRelay(p.from, p.data));
+    this.socket.on('mail:new', () => handlers.onMail());
     this.socket.on('meter:reset', (p: { userId: UserId; at: number }) => {
       if (typeof p?.userId === 'string' && Number.isFinite(p.at)) handlers.onMeterReset(p.userId, p.at);
     });
@@ -311,6 +314,31 @@ export class ChatSignaling {
   }
 
   /** Someone whose app is closed got a message from me: ask the server to push "X sent you a message". */
+  /** Leaves a locked message in `to`'s mailbox. Returns its id, or null (with the error code). */
+  async mailPut(to: UserId, env: string): Promise<{ id: string } | { error: string }> {
+    if (!this.authed) return { error: 'OFFLINE' };
+    try {
+      return { id: (await this.request<{ id: string }>('mail:put', { to, env })).id };
+    } catch (err) {
+      return { error: (err as Error).message || 'UNAVAILABLE' };
+    }
+  }
+
+  /** My waiting mail. */
+  async mailFetch(): Promise<{ id: string; from: UserId; env: string; at: number }[]> {
+    if (!this.authed) return [];
+    try {
+      return (await this.request<{ mail: { id: string; from: UserId; env: string; at: number }[] }>('mail:fetch', {})).mail ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async mailAck(ids: string[]) {
+    if (!this.authed || !ids.length) return;
+    await this.request('mail:ack', { ids }).catch(() => {});
+  }
+
   /** Link preview from the server (null when there's none). */
   async linkPreview(url: string): Promise<Record<string, unknown> | null> {
     if (!this.authed) return null;

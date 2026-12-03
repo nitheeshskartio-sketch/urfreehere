@@ -6,6 +6,24 @@ import { isUserId } from './chat/identity.js';
 import { gifStats, resetGifBudget } from './gif.js';
 import { WindowLimiter } from './rateLimit.js';
 import { applySettings, bannedIds, publicSettings, settings, type SiteSettings } from './settings.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { config } from './config.js';
+
+/** The client build being served (from client/dist/build.json), so open apps can tell a new deploy is out. */
+let buildCache: { at: number; build: string | null } = { at: 0, build: null };
+function clientBuild(): string | null {
+  if (Date.now() - buildCache.at < 60_000) return buildCache.build;
+  let build: string | null = null;
+  try {
+    const v = JSON.parse(readFileSync(resolve(config.clientDist, 'build.json'), 'utf8')) as { build?: unknown };
+    build = typeof v.build === 'string' && /^[a-z0-9]{4,16}$/.test(v.build) ? v.build : null;
+  } catch {
+    build = null;
+  }
+  buildCache = { at: Date.now(), build };
+  return build;
+}
 
 /**
  * Admin console API (/api/admin/*).
@@ -83,7 +101,7 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
   // --- Public: banner and feature switches for every visitor ---------------
   app.get('/api/site', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
-    res.json(publicSettings());
+    res.json({ ...publicSettings(), ...(clientBuild() ? { build: clientBuild() } : {}) });
   });
 
   const router = express.Router();

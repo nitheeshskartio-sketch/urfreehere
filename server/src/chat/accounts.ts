@@ -17,6 +17,8 @@ export interface AccountDoc {
   avatar: string | null;
   /** Birthday as "MM-DD" (no year), or null: shown to their contacts on the day. */
   birthday?: string | null;
+  /** Public key others lock mailbox messages with (P-256, uncompressed, base64url). */
+  boxKey?: string | null;
   createdAt: Date;
   updatedAt: Date;
   lastActiveAt: Date;
@@ -50,6 +52,7 @@ export interface PublicProfile {
   status: string;
   avatar: string | null;
   birthday?: string;
+  boxKey?: string;
   updatedAt: number;
   /** Likes and dislikes given to this person before this time don't count (admin reset). */
   meterResetAt?: number;
@@ -60,6 +63,13 @@ export interface ProfileInput {
   status: string;
   avatar: string | null;
   birthday: string | null;
+  boxKey: string | null;
+}
+
+/** A P-256 public key, uncompressed (65 bytes), as base64url. */
+export function parseBoxKey(v: unknown): string | null {
+  // 0x04 + 32-byte x + 32-byte y = 65 bytes = 87 base64url characters, starting with "B".
+  return typeof v === 'string' && /^B[A-Za-z0-9_-]{86}$/.test(v) ? v : null;
 }
 
 /** "MM-DD" with a real month and day (Feb 29 allowed). */
@@ -80,7 +90,7 @@ export function parseProfile(v: unknown): ProfileInput | null {
   const a = p.avatar;
   const avatar =
     typeof a === 'string' && ((a.startsWith('data:image/') && a.length <= 60_000) || /^(ill|gen):[a-z0-9-]{1,40}$/i.test(a)) ? a : null;
-  return { name, status, avatar, birthday: parseBirthday(p.birthday) };
+  return { name, status, avatar, birthday: parseBirthday(p.birthday), boxKey: parseBoxKey(p.boxKey) };
 }
 
 export function toPublic(doc: AccountDoc): PublicProfile {
@@ -91,6 +101,7 @@ export function toPublic(doc: AccountDoc): PublicProfile {
     status: doc.status,
     avatar: doc.avatar,
     ...(doc.birthday ? { birthday: doc.birthday } : {}),
+    ...(doc.boxKey ? { boxKey: doc.boxKey } : {}),
     updatedAt: doc.updatedAt.getTime(),
     ...(doc.meterResetAt ? { meterResetAt: doc.meterResetAt.getTime() } : {}),
   };
@@ -258,6 +269,11 @@ export class AccountStore {
   /** Web Push subscriptions (see push.ts). */
   pushCollection<T extends { _id: string }>(): Collection<T> {
     return this.db.collection<T>('push_subs');
+  }
+
+  /** Encrypted messages waiting for someone who was offline (see mailbox.ts). */
+  mailboxCollection<T extends { _id: string }>(): Collection<T> {
+    return this.db.collection<T>('chat_mailbox');
   }
 
   async loadSetting<T>(key: string): Promise<T | null> {

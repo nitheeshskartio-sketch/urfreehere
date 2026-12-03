@@ -419,3 +419,21 @@ Next to the quick reactions (👍 👎 ❤️ 💔 🖐️) there's a **+** (hov
 ## Photo albums
 
 Photos one person sends together (one batch: seconds apart, with nothing else in between) show as one album: 2 side by side, 3 as one wide and two below, 4 as 2 × 2, more as 2 × 2 with "+N". Tap a photo to open the viewer. A photo with its own caption starts a new album. The album's menu acts on all its photos (Forward, Star, Delete for me); Reply quotes the album. While selecting messages, photos show one by one so each can be picked.
+
+## Mailbox: messages while someone is offline
+
+Messages normally go directly between devices. When someone isn't connected, their copy goes to a **mailbox** on the Humble server instead, so two people no longer need to be online at the same time:
+
+1. A few seconds after sending (longer if they're online and a direct connection may be opening), the sender's app locks the message for the recipient's device only: ECDH P-256 with a fresh key per message and the recipient's **mailbox key**, HKDF-SHA-256, AES-256-GCM, with "sender>recipient" as associated data. The server gets only this locked text (`mail:put`).
+2. The recipient's app collects its mail when it connects, or right away if it's open (`mail:new` → `mail:fetch`). It unlocks each item, checks that it came from its author, and handles the message exactly like a direct one (signature check included). Then it confirms (`mail:ack`) and the server deletes it.
+3. Delivered and read ticks travel back the same way when the sender isn't connected.
+
+- **Mailbox key:** separate from the signing key and published in the profile (`boxKey`). With a login code it's derived from the code, so a new device signed in with the code can open mail sent before. Accounts without a login code get a random key kept on the device.
+- **Server storage:** MongoDB collection `chat_mailbox` (in memory without a database). The server can see who sent to whom, when and how big, never the content. Uncollected mail is deleted after 3 days (TTL index). Limits: 96 KB per item, 3000 items per recipient, 2000 items per sender per hour.
+- **What goes through it:** every message and its reactions, edits, votes and so on. Photos, voice messages and files: the message (with its small preview) arrives through the mailbox; the file itself still downloads directly when both are online.
+- **Groups:** each offline member gets their own locked copy.
+- Needs a secure page (HTTPS or localhost); on plain-HTTP development pages the mailbox is off.
+
+## Compulsory refresh after a deploy
+
+Every build gets one ID (`vite.config.ts`): it's stamped into the service worker, built into the app (`__APP_BUILD__`) and written to `client/dist/build.json`, which the server reports in `/api/site` as `build`. Open apps check every 5 minutes, when the tab comes back into view, and when the connection comes back. If the server's build differs from the one running, a full-screen **"New version of Humble"** screen appears with only **Refresh now**: it can't be dismissed. Before reloading, the app saves anything pending (unsent messages, drafts) and asks the service worker to update. During a voice call it waits until the call ends. Not shown while developing (`npm run dev`). The admin console shows it too.

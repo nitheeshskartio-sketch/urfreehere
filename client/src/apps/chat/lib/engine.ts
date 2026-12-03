@@ -1,6 +1,6 @@
 import { db } from './db';
 import { setClockFormat } from './time';
-import { canonical, randomId, sha256Hex } from './encoding';
+import { canonical, randomId, sha256Hex, b64url, fromB64url, base32Decode } from './encoding';
 import { TransferCancelled, receiveFile, sendFile } from './files';
 import {
   MAX_GROUP_MEMBERS,
@@ -43,6 +43,7 @@ import type {
   LinkPreview,
 } from './types';
 import { REACTIONS } from './types';
+import { boxKeyFromSeed, isBoxKey, mailboxSupported, open, randomBoxKey, seal, type BoxKey } from './mailbox';
 
 const MAX_SESSIONS = 40;
 const MAX_STRANGER_SESSIONS = 6;
@@ -252,6 +253,7 @@ function sanitizeProfile(p: unknown): Profile | null {
     status: typeof o.status === 'string' ? o.status.slice(0, 140) : '',
     avatar,
     birthday: validBirthday(o.birthday),
+    boxKey: isBoxKey(o.boxKey) ? o.boxKey : null,
     updatedAt: Number.isFinite(o.updatedAt) ? Number(o.updatedAt) : 0,
   };
 }
@@ -969,6 +971,11 @@ export class ChatEngine {
           this.refreshWatch();
           this.announceGroups();
           void this.resendPendingJoins();
+          // Mailbox: publish my key, collect what's waiting, leave what I couldn't send.
+          void this.ensureBoxKey().then(() => {
+            void this.fetchMail();
+            void this.mailPending();
+          });
         }
         if (s === 'replaced') for (const sess of [...this.sessions.values()]) sess.close('replaced');
         this.notify();
@@ -979,6 +986,7 @@ export class ChatEngine {
       onInviteResult: (r) => this.onInviteResult(r.groupId, r.accepted, r.by, r.reason),
       onRelay: (from, data) => this.onRelay(from, data),
       onMeterReset: (userId, at) => this.setMeterReset(userId, at),
+      onMail: () => void this.fetchMail(),
       },
       () => ({ mode: this.authMode, profile: this.profile, deviceId: this.deviceId }),
     );
@@ -2040,7 +2048,7 @@ export class ChatEngine {
       const rest = list.slice(500);
       if (rest.length) this.receiptQueue.set(peer, rest);
       else this.receiptQueue.delete(peer);
-    }
+    } else if (list?.length) this.queueReceiptMail(peer);
     void db.put('kv', Object.fromEntries(this.receiptQueue), 'receipts');
   }
 
@@ -2173,7 +2181,10 @@ export class ChatEngine {
     for (const p of this.participants(e.conv)) {
       if (p === this.me) continue;
       if (this.sendTo(p, { t: 'event', e })) pushed = true;
-      else this.maybeConnect(p);
+      else {
+        this.maybeConnect(p);
+        this.queueMail(p, e.id);
+      }
       // The server pushes only if their app isn't connected (it knows at once when an app closes;
       // a peer connection can still look open here for a few seconds).
       if (isMessage(e)) this.pushFor(p, e.conv, this.mentionsPeer(e, p));
@@ -2327,6 +2338,13 @@ export class ChatEngine {
   }
 
   // -------------------------------------------------------------- drafts
+
+  /** Saves everything waiting to be written (messages, drafts) right now, e.g. before a refresh. */
+  async saveNow() {
+    window.clearTimeout(this.draftTimer);
+    await db.put('kv', Object.fromEntries(this.drafts), 'drafts').catch(() => {});
+    await this.flushWrites();
+  }
 
   draftOf(conv: ConvId): string {
     return this.drafts.get(conv) ?? '';
@@ -2788,6 +2806,171 @@ export class ChatEngine {
   hereIn(conv: ConvId): UserId[] {
     const now = Date.now();
     return [...(this.here.get(conv) ?? [])].filter(([u, until]) => until > now && this.peerStatus(u) !== 'offline').map(([u]) => u);
+  }
+
+  // -------------------------------------------------------------- mailbox
+  //
+  // Someone isn't connected: their messages (and my delivered / read ticks)
+  // are locked for their device and left on the server until they collect
+  // them. See lib/mailbox.ts and server/src/chat/mailbox.ts.
+
+  private box: BoxKey | null = null;
+  private boxPublished = false;
+  private mailTimers = new Map<string, number>();
+  private fetchingMail = false;
+  private receiptMailTimers = new Map<UserId, number>();
+
+  /** My mailbox key (from the login code when there is one), published in my profile. */
+  private async ensureBoxKey() {
+    if (!mailboxSupported || !this.identity || !this.profile) return;
+    try {
+      if (!this.box) {
+        const seed = this.identity.loginCode ? base32Decode(this.identity.loginCode.slice(0, 24)) : null;
+        if (seed) this.box = await boxKeyFromSeed(seed);
+        else {
+          const saved = await db.get<{ priv: string; pub: string }>('kv', 'boxKey');
+          if (saved) this.box = { priv: fromB64url(saved.priv), pub: saved.pub };
+          else {
+            this.box = await randomBoxKey();
+            await db.put('kv', { priv: b64url(this.box.priv), pub: this.box.pub }, 'boxKey');
+          }
+        }
+      }
+      // Make sure contacts (and the account directory) have it.
+      if (this.profile.boxKey !== this.box.pub) await this.updateProfile({ boxKey: this.box.pub });
+      else if (!this.boxPublished) void this.signaling?.updateProfile(this.profile);
+      this.boxPublished = true;
+    } catch {
+      this.box = null;
+    }
+  }
+
+  private boxKeyOf(userId: UserId): string | null {
+    const k = this.profiles.get(userId)?.boxKey;
+    return isBoxKey(k) ? k : null;
+  }
+
+  /** After a moment (a direct connection may be opening), leave it in their mailbox if it still hasn't gone. */
+  private queueMail(peer: UserId, id: string) {
+    if (!mailboxSupported || peer === this.me) return;
+    const key = `${peer}|${id}`;
+    if (this.mailTimers.has(key)) return;
+    const wait = this.presence.get(peer) ? 6000 : 1500;
+    this.mailTimers.set(
+      key,
+      window.setTimeout(() => {
+        this.mailTimers.delete(key);
+        void this.mailOne(peer, id);
+      }, wait),
+    );
+  }
+
+  private async mailOne(peer: UserId, id: string) {
+    const e = this.byId.get(id);
+    if (!e || e.local.deleted || e.local.expired || !this.identity || !this.signaling) return;
+    if (e.local.mailed?.includes(peer) || e.local.receipts[peer]) return;
+    // Connected after all: send it directly.
+    if (this.sendTo(peer, { t: 'event', e: stripEvent(e) })) return this.markSent(e);
+    let pub = this.boxKeyOf(peer);
+    if (!pub) {
+      await this.lookupUsers([peer]);
+      pub = this.boxKeyOf(peer);
+    }
+    if (!pub) return; // their app doesn't have a mailbox yet: it goes when you're both online
+    try {
+      const env = await seal(pub, JSON.stringify({ t: 'event', e: stripEvent(e) }), `${this.me}>${peer}`);
+      const r = await this.signaling.mailPut(peer, env);
+      if (!('id' in r)) return;
+      e.local.mailed = [...(e.local.mailed ?? []), peer];
+      this.markSent(e);
+      this.notify();
+    } catch {
+      /* stays waiting; tried again next time */
+    }
+  }
+
+  /** My messages that haven't reached someone yet go to their mailboxes (after reconnecting, or a restart). */
+  private async mailPending() {
+    if (!mailboxSupported) return;
+    const cut = Date.now() - MESSAGE_LIFETIME_MS;
+    for (const list of this.events.values()) {
+      for (const e of list) {
+        // Everything of mine (reactions, edits, votes too), so nothing is skipped later for arriving late.
+        if (e.author !== this.me || e.local.deleted || e.local.expired || e.ts < cut || this.isSelfChat(e.conv)) continue;
+        for (const p of this.participants(e.conv)) {
+          if (p === this.me || e.local.receipts[p] || e.local.mailed?.includes(p)) continue;
+          if (this.sessions.get(p)?.state === 'open') continue;
+          await this.mailOne(p, e.id);
+        }
+      }
+    }
+  }
+
+  /** Delivered / read ticks for someone who isn't connected: by mailbox, a few seconds later. */
+  private queueReceiptMail(peer: UserId) {
+    if (!mailboxSupported || this.receiptMailTimers.has(peer)) return;
+    this.receiptMailTimers.set(
+      peer,
+      window.setTimeout(() => {
+        this.receiptMailTimers.delete(peer);
+        void this.mailReceipts(peer);
+      }, 4000),
+    );
+  }
+
+  private async mailReceipts(peer: UserId) {
+    const list = this.receiptQueue.get(peer);
+    if (!list?.length || !this.signaling) return;
+    if (this.sessions.get(peer)?.state === 'open') return this.flushReceipts(peer);
+    const pub = this.boxKeyOf(peer);
+    if (!pub) return;
+    const items = list.slice(0, 500);
+    try {
+      const env = await seal(pub, JSON.stringify({ t: 'receipt', items }), `${this.me}>${peer}`);
+      const r = await this.signaling.mailPut(peer, env);
+      if (!('id' in r)) return;
+      const rest = (this.receiptQueue.get(peer) ?? []).filter((x) => !items.some((i) => i.id === x.id && i.status === x.status));
+      if (rest.length) this.receiptQueue.set(peer, rest);
+      else this.receiptQueue.delete(peer);
+      void db.put('kv', Object.fromEntries(this.receiptQueue), 'receipts');
+    } catch {
+      /* try again later */
+    }
+  }
+
+  /** Collects my mail: opens it, checks it like any message, then lets the server delete it. */
+  async fetchMail() {
+    if (!mailboxSupported || this.fetchingMail || !this.signaling || !this.identity) return;
+    if (!this.box) await this.ensureBoxKey();
+    if (!this.box) return;
+    this.fetchingMail = true;
+    try {
+      for (let round = 0; round < 10; round++) {
+        const mail = await this.signaling.mailFetch();
+        if (!mail.length) break;
+        const done: string[] = [];
+        for (const m of mail) {
+          try {
+            const msg = JSON.parse(await open(this.box, m.env, `${m.from}>${this.me}`)) as { t?: string; e?: ChatEvent; items?: unknown };
+            if (msg.t === 'event' && msg.e && msg.e.author === m.from) {
+              // A first message from someone new: get their key from the directory.
+              if (msg.e.conv?.startsWith('dm:') && !this.knownKey(m.from)) await this.lookupUsers([m.from]);
+              await this.ingest(msg.e, m.from);
+            } else if (msg.t === 'receipt' && Array.isArray(msg.items)) {
+              this.onReceipts(m.from, msg.items as { id: string; status: ReceiptStatus }[]);
+            }
+          } catch {
+            /* not for this key, or changed on the way: dropped */
+          }
+          done.push(m.id);
+        }
+        await this.signaling.mailAck(done);
+        if (mail.length < 300) break;
+      }
+    } finally {
+      this.fetchingMail = false;
+      this.notify();
+    }
   }
 
   // --------------------------------------------------------------- polls

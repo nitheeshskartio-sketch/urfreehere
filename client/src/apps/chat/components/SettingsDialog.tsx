@@ -444,8 +444,13 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
           <div className="space-y-2 leading-relaxed text-ink-soft">
             <p>
               <span className="font-semibold text-ink">How messages travel.</span> Messages, photos, documents and locations go directly between devices over WebRTC
-              connections, which are always encrypted (DTLS). Each connection is checked against the other person's chat ID. When a direct path is blocked, the UR Free
-              Here server passes them on without storing them; every message is still signed by its sender and checked on arrival.
+              connections, which are always encrypted (DTLS). Each connection is checked against the other person's chat ID. When a direct path is blocked, the Humble
+              server passes them on without storing them; every message is still signed by its sender and checked on arrival.
+            </p>
+            <p>
+              <span className="font-semibold text-ink">When someone is offline.</span> Your message is locked so only their device can open it (end-to-end
+              encrypted) and left in their mailbox on the Humble server, which can't read it. Their app collects it when it opens, and the server deletes it then,
+              or after 3 days if it's never collected. Photos, voice messages and files still download directly when you're both online.
             </p>
             {e.expiryOn ? (
               <p>
@@ -460,7 +465,8 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
             <p>
               <span className="font-semibold text-ink">What the server stores.</span> Your account: chat ID, public key, name, status, picture and when you were last
               active, and the IDs of your contacts and groups (so a new device can rebuild your chat list). Accounts are deleted automatically after 7 days without activity.
-              The server also sees which chat IDs are online, connection handshakes and group invitation details. It never stores messages or files.
+              The server also sees which chat IDs are online, connection handshakes and group invitation details. It never stores readable messages or files:
+              only locked mailbox messages for people who are offline, until they collect them (at most 3 days).
             </p>
             <p>
               <span className="font-semibold text-ink">Where chats are stored.</span> Only on this device, in this browser. Clearing site data or deleting it below removes

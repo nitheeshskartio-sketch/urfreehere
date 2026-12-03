@@ -37,6 +37,7 @@ import { Modal } from '../ui/Modal';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { AdminLoginForm } from './AdminLogin';
 import { seasonFor, seasonInfo, type SeasonSetting } from '../site/season';
+import { UpdateGate } from '../site/UpdateGate';
 import { LOGOUT_EVENT, adminApi, adminErrorText, adminLogout, adminToken } from './api';
 
 // ------------------------------------------------------------------- types
@@ -168,6 +169,7 @@ export default function AdminPage() {
 
   return (
     <div className="flex h-[100dvh] flex-col bg-surface text-ink">
+      <UpdateGate />
       <header className="flex h-12 shrink-0 items-center gap-3 bg-rail px-3">
         <Link href="/chat" className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-ink" aria-label="Back to Humble">
           <ArrowLeft className="size-4" />
