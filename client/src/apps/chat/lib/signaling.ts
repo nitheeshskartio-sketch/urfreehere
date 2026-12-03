@@ -53,6 +53,8 @@ export interface AccountInfo {
   meterResetAt?: number;
   /** ☕ supporter badge (set by the site admin). */
   supporter?: boolean;
+  /** When the admin last reset my PIN (a PIN set before then is removed). */
+  pinResetAt?: number;
 }
 
 export interface SignalingHandlers {
@@ -67,6 +69,8 @@ export interface SignalingHandlers {
   onRelay(from: UserId, data: unknown): void;
   /** The admin cleared someone's likes and dislikes. */
   onMeterReset(userId: UserId, at: number): void;
+  /** The admin reset my PIN. */
+  onPinReset(at: number): void;
   /** Mail is waiting in the mailbox. */
   onMail(): void;
   /** The official Humble chat changed. */
@@ -130,6 +134,9 @@ export class ChatSignaling {
     this.socket.on('relay', (p: { from: UserId; data: unknown }) => handlers.onRelay(p.from, p.data));
     this.socket.on('mail:new', () => handlers.onMail());
     this.socket.on('news:changed', () => handlers.onNews());
+    this.socket.on('pin:reset', (p: { at: number }) => {
+      if (Number.isFinite(p?.at)) handlers.onPinReset(p.at);
+    });
     this.socket.on('meter:reset', (p: { userId: UserId; at: number }) => {
       if (typeof p?.userId === 'string' && Number.isFinite(p.at)) handlers.onMeterReset(p.userId, p.at);
     });

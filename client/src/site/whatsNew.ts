@@ -4,6 +4,11 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '2.8': [
+    '🔐 App PIN: Humble can ask for your PIN every time it opens (Settings → Privacy)',
+    '🔠 Two smaller text sizes: Tiny and Smallest',
+    '⫷ Hide the chat list for more room (button at the left of the chat header)',
+  ],
   '2.3': [
     '📰 The official Humble chat: news from us, react to let us know what you think',
     '✍️ Formatting: *bold*, _italic_, ~strike~, `code`, "- " lists and ||spoilers||',

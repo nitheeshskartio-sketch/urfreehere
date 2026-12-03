@@ -40,6 +40,8 @@ export interface AccountDoc {
   discoverable?: boolean;
   /** Bought the admin a coffee: shows a ☕ badge (set by the admin only). */
   supporter?: boolean;
+  /** Admin reset this person's PIN: a PIN set on their device before this time is removed. */
+  pinResetAt?: Date;
 }
 
 export interface AccountLinks {
@@ -60,6 +62,8 @@ export interface PublicProfile {
   meterResetAt?: number;
   /** ☕ supporter badge (only the admin sets it). */
   supporter?: boolean;
+  /** Own account only (never in other people's lookups): when the admin last reset the PIN. */
+  pinResetAt?: number;
 }
 
 export interface ProfileInput {
@@ -251,6 +255,13 @@ export class AccountStore {
   /** Admin: likes and dislikes this person received so far stop counting. Returns the reset time. */
   async setSupporter(userId: string, on: boolean): Promise<boolean> {
     return (await this.col.updateOne({ _id: userId }, on ? { $set: { supporter: true } } : { $unset: { supporter: '' } })).matchedCount === 1;
+  }
+
+  /** Admin: the PIN on this person's device is removed (they set a new one). Returns the reset time. */
+  async resetPin(userId: string): Promise<number | null> {
+    const at = new Date();
+    const r = await this.col.updateOne({ _id: userId }, { $set: { pinResetAt: at } });
+    return r.matchedCount === 1 ? at.getTime() : null;
   }
 
   async resetMeter(userId: string): Promise<number | null> {

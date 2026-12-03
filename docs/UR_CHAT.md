@@ -134,7 +134,7 @@ The Settings tabs are Profile, **Appearance**, **Notifications**, Your chat ID, 
 
 **Appearance:**
 - theme (Light, Dark, Same as device)
-- text size (Small to Extra large), with a live preview
+- text size (Smallest, Tiny, Extra small … Extra large), with a live preview
 - message spacing (Comfortable, Compact)
 - time format (Automatic, 12-hour, 24-hour)
 - Press Enter to send
@@ -175,7 +175,7 @@ Picking an emoji plays a full-screen "blast" for you. The other person sees it o
 
 ## Virtual hugs
 
-**Send a virtual hug** (chat menu, or 📎 → Virtual hug) sends a `hug` event. The sender sees a short full-screen hug. The receiver gets an interactive one the first time they open the chat: press and hold the 🤗 to squeeze it, then let go or tap **Hug back** to send one back. The hug stays in the chat as a card; tap it to play it again.
+**Send a virtual hug** (chat menu, or 📎 → Virtual hug) sends a `hug` event. The sender sees a short full-screen hug. The receiver gets an interactive one the first time they open the chat: press and hold the 🤗 to squeeze it, then let go or tap **Hug back** to send one back. The hug stays in the chat as a card. It plays only once, when it arrives (no replay).
 
 ## Virtual slaps
 
@@ -298,7 +298,9 @@ During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the d
 - **Spotlight**: from a message's menu, show it at the top of the chat for 1 hour, 8 hours, 1 day or 3 days. Everyone in the chat sees it; anyone can remove it.
 - **Knock knock**: from the chat menu or the + menu in direct chats. The other person's screen gets three knocks (with a soft sound if message sounds are on) and can knock back.
 - **Chat background**: per chat, this device only (Chat options → Chat background). Each background is a soft tint or pattern over the theme colour, so bubbles stay readable in light and dark.
-- **Chat lock**: lock a chat from its menu with a 4–8 digit PIN (and fingerprint / face where the device supports passkeys). Locked chats show "Locked chat" in the list, are left out of message search, and their notifications say only "New message". They lock again when you leave them, when the idle lock shows, or after 30 seconds in the background. Forgot the PIN: enter your login code to set a new one. Manage it in Settings → Privacy & data. The PIN is stored only as a salted PBKDF2 hash; this hides chats from someone holding your unlocked device, it doesn't encrypt them.
+- **Chat lock**: lock a chat from its menu with a 4–8 digit PIN (and fingerprint / face where the device supports passkeys). Locked chats show "Locked chat" in the list, are left out of message search, and their notifications say only "New message". They lock again when you leave them, when the idle lock shows, or after 30 seconds in the background. Forgot the PIN: only the admin can reset it (admin console → account ⋮ → **Reset PIN**). The reset reaches the device right away (or when it next connects) and removes any PIN set before it, with the chat locks and app PIN; the person then sets a new one. Manage it in Settings → Privacy & data.
+- **App PIN**: Settings → Privacy & data → "Ask for the PIN every time Humble opens". Uses the same PIN. Humble shows a lock screen on every open and when you come back after 15 seconds or more away; nothing of your chats shows until the PIN (or fingerprint / face) is entered.
+- **Hide the chat list**: on wider screens, the ⫷ button at the left of the chat header hides the list for more room; press it again to bring it back. Remembered on this device. The PIN is stored only as a salted PBKDF2 hash; this hides chats from someone holding your unlocked device, it doesn't encrypt them.
 - **Archive**: hide a chat without deleting it; the **Archived** filter chip shows them. A new message brings an archived chat back unless it's muted.
 - **Not sent · Retry**: a message of mine that hasn't reached anyone after 20 seconds shows "Not sent" with Retry, which reconnects straight away.
 - **Select messages**: from the chat menu or a message's menu: tap messages, then Copy (with names and times when more than one), Forward to other chats, or Delete for me. Secret, view-once, call and gesture messages can't be forwarded; photos and files only if they're on this device.

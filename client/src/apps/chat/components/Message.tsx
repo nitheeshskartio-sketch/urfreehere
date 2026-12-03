@@ -350,7 +350,7 @@ export function Message({
               {event.kind === 'poll' && <PollCard event={event} />}
               {event.kind === 'voice' && <VoiceCard event={event} mine={mine} />}
               {gestureKind && (
-                <GestureCard kind={event.kind as 'hug' | 'slap' | 'knock'} mine={mine} onReplay={() => window.dispatchEvent(new CustomEvent('urchat:hug-replay', { detail: event.id }))} />
+                <GestureCard kind={event.kind as 'hug' | 'slap' | 'knock'} mine={mine} from={mine ? undefined : e.nameOf(event.author)} />
               )}
               </SecretCover>
               )}

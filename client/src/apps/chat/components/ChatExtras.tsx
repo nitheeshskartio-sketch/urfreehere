@@ -5,7 +5,6 @@ import { Modal } from '../../../ui/Modal';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
 import { biometricAvailable, checkPin, enrollBiometric, makeLock, PIN_RE, verifyBiometric } from '../lib/chatlock';
-import { normalizeLoginCode } from '../lib/identity';
 import type { ConvId, StoredEvent } from '../lib/types';
 
 const pinInput =
@@ -70,14 +69,12 @@ export function LockSetupDialog({ onDone, onClose, title = 'Set a chat lock PIN'
  * PIN (or fingerprint / face) check. Used in place of a locked chat, and as a
  * dialog before removing a lock.
  */
-export function UnlockForm({ onUnlocked, compact = false }: { onUnlocked: () => void; compact?: boolean }) {
+export function UnlockForm({ onUnlocked, compact = false, heading = 'This chat is locked' }: { onUnlocked: () => void; compact?: boolean; heading?: string }) {
   const e = useEngine();
   const cfg = e.settings.chatLock;
   const [pin, setPin] = useState('');
   const [wrong, setWrong] = useState(false);
   const [forgot, setForgot] = useState(false);
-  const [code, setCode] = useState('');
-  const [resetting, setResetting] = useState(false);
   const tried = useRef(false);
 
   const bio = async () => {
@@ -105,13 +102,6 @@ export function UnlockForm({ onUnlocked, compact = false }: { onUnlocked: () => 
   }, [pin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!cfg) return null;
-  if (resetting) return <LockSetupDialog title="Set a new PIN" onClose={() => setResetting(false)} onDone={onUnlocked} />;
-
-  const checkCode = async () => {
-    const n = await normalizeLoginCode(code);
-    if (n && e.identity?.loginCode && n === e.identity.loginCode) setResetting(true);
-    else e.toast("That isn't your login code.", 'error');
-  };
 
   return (
     <div className={`mx-auto flex w-full max-w-xs flex-col items-center text-center ${compact ? '' : 'py-10'}`}>
@@ -120,65 +110,44 @@ export function UnlockForm({ onUnlocked, compact = false }: { onUnlocked: () => 
           <Lock className="size-6" />
         </span>
       )}
-      {!compact && <p className="text-[15px] font-semibold">This chat is locked</p>}
-      <p className="mb-4 mt-1 text-[13px] text-muted">Enter your chat lock PIN{cfg.credId ? ', or use fingerprint / face' : ''}.</p>
-      {!forgot ? (
-        <>
-          <input
-            className={pinInput}
-            inputMode="numeric"
-            type="password"
-            autoComplete="off"
-            maxLength={8}
-            placeholder="PIN"
-            aria-label="Chat lock PIN"
-            value={pin}
-            data-autofocus=""
-            autoFocus={!compact}
-            onChange={(ev) => {
-              setWrong(false);
-              setPin(ev.target.value.replace(/\D/g, ''));
-            }}
-            onKeyDown={(ev) => {
-              if (ev.key !== 'Enter' || !pin) return;
-              void checkPin(cfg, pin).then((ok) => (ok ? onUnlocked() : setWrong(true)));
-            }}
-          />
-          {wrong && <p className="mt-2 text-[13px] text-danger">Wrong PIN. Try again.</p>}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            {cfg.credId && (
-              <Button variant="secondary" size="sm" onClick={() => void bio()}>
-                <Fingerprint />
-                Fingerprint / face
-              </Button>
-            )}
-            {e.identity?.loginCode && (
-              <button type="button" onClick={() => setForgot(true)} className="text-[13px] font-medium text-accent hover:underline">
-                Forgot PIN?
-              </button>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="mb-2 text-[13px] text-ink-soft">Enter your login code to set a new PIN.</p>
-          <input
-            className="h-10 w-full rounded-md border border-line bg-panel px-3 text-center font-mono text-sm uppercase focus:border-accent focus:outline-none"
-            placeholder="Login code"
-            aria-label="Login code"
-            value={code}
-            onChange={(ev) => setCode(ev.target.value)}
-            onKeyDown={(ev) => ev.key === 'Enter' && void checkCode()}
-          />
-          <div className="mt-3 flex gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setForgot(false)}>
-              Back
-            </Button>
-            <Button size="sm" onClick={() => void checkCode()} disabled={!code.trim()}>
-              Continue
-            </Button>
-          </div>
-        </>
+      {!compact && <p className="text-[15px] font-semibold">{heading}</p>}
+      <p className="mb-4 mt-1 text-[13px] text-muted">Enter your PIN{cfg.credId ? ', or use fingerprint / face' : ''}.</p>
+      <input
+        className={pinInput}
+        inputMode="numeric"
+        type="password"
+        autoComplete="off"
+        maxLength={8}
+        placeholder="PIN"
+        aria-label="PIN"
+        value={pin}
+        data-autofocus=""
+        autoFocus={!compact}
+        onChange={(ev) => {
+          setWrong(false);
+          setPin(ev.target.value.replace(/\D/g, ''));
+        }}
+        onKeyDown={(ev) => {
+          if (ev.key !== 'Enter' || !pin) return;
+          void checkPin(cfg, pin).then((ok) => (ok ? onUnlocked() : setWrong(true)));
+        }}
+      />
+      {wrong && <p className="mt-2 text-[13px] text-danger">Wrong PIN. Try again.</p>}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        {cfg.credId && (
+          <Button variant="secondary" size="sm" onClick={() => void bio()}>
+            <Fingerprint />
+            Fingerprint / face
+          </Button>
+        )}
+        <button type="button" onClick={() => setForgot((f) => !f)} className="text-[13px] font-medium text-accent hover:underline">
+          Forgot PIN?
+        </button>
+      </div>
+      {forgot && (
+        <p className="mt-4 rounded-md bg-surface px-3 py-2.5 text-[13px] leading-relaxed text-ink-soft">
+          Only the Humble admin can reset your PIN. Ask them to reset it: Humble unlocks by itself once they do, and you can set a new PIN.
+        </p>
       )}
     </div>
   );

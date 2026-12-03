@@ -26,7 +26,7 @@ export const PIN_RE = /^\d{4,8}$/;
 
 export async function makeLock(pin: string, credId?: string): Promise<ChatLockConfig> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  return { salt: b64url(salt), hash: await derive(pin, salt), ...(credId ? { credId } : {}) };
+  return { salt: b64url(salt), hash: await derive(pin, salt), setAt: Date.now(), ...(credId ? { credId } : {}) };
 }
 
 export async function checkPin(cfg: ChatLockConfig, pin: string): Promise<boolean> {

@@ -259,8 +259,7 @@ export function HugOverlay({ from, incoming, onHugBack, onClose }: { from: strin
 
 /**
  * Full-screen virtual slap. The hand swings in with a shake, a "SLAP!" burst
- * and a dizzy face. Received slaps are interactive: tap the face to slap it
- * again, or "Slap back" to send one back.
+ * and a dizzy face. "Slap back" sends one back.
  */
 export function SlapOverlay({ from, incoming, onSlapBack, onClose }: { from: string; incoming: boolean; onSlapBack?: () => void; onClose: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -365,9 +364,9 @@ export function SlapOverlay({ from, incoming, onSlapBack, onClose }: { from: str
         <button
           ref={face}
           type="button"
-          onClick={() => incoming && slap()}
-          className={`select-none text-[130px] leading-none drop-shadow-xl sm:text-[170px] ${incoming ? 'cursor-pointer' : 'cursor-default'}`}
-          aria-label={incoming ? 'Tap to slap again' : 'Slap'}
+          tabIndex={-1}
+          className="cursor-default select-none text-[130px] leading-none drop-shadow-xl sm:text-[170px]"
+          aria-label="Slap"
         >
           {faceEmoji}
         </button>
@@ -387,7 +386,6 @@ export function SlapOverlay({ from, incoming, onSlapBack, onClose }: { from: str
         </p>
         {incoming && !sentBack && (
           <>
-            <p className="mt-1 text-[15px] text-white/85">Tap the face to feel it again</p>
             <button type="button" onClick={slapBack} className="mt-5 rounded-full bg-white px-6 py-2.5 text-[15px] font-semibold text-red-600 shadow-lg hover:bg-red-50">
               Slap back 🖐️
             </button>

@@ -285,7 +285,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
             }
             await accounts.touch([userId]);
             discoverable = doc.discoverable !== false;
-            account = toPublic(doc);
+            account = { ...toPublic(doc), ...(doc.pinResetAt ? { pinResetAt: doc.pinResetAt.getTime() } : {}) };
           }
         } catch (err) {
           console.error('[chat] account lookup failed:', (err as Error).message);
@@ -741,6 +741,10 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     newsChanged: () => nsp.emit('news:changed'),
     /** Admin reset someone's likes and dislikes: tell them and everyone watching them right away. */
     forgetPush: (userId: string) => push.forgetUser(userId),
+    /** Admin reset someone's PIN: tell their device (only theirs) right away. */
+    pinReset(userId: string, at: number) {
+      emitTo(userId, 'pin:reset', { at });
+    },
     meterReset(userId: string, at: number) {
       const payload = { userId, at };
       emitTo(userId, 'meter:reset', payload);

@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowLeft,
   Ban,
+  KeyRound,
   CircleCheck,
   Clock,
   Copy,
@@ -504,6 +505,13 @@ function ProfilesSection({ notify }: { notify: Notify }) {
                       label: 'Keep active (reset timer)',
                       icon: Clock,
                       onSelect: () => void act(() => adminApi(`/accounts/${a.userId}/keep-alive`, { method: 'POST' }), `${a.name} will be kept for another period`),
+                    },
+                    {
+                      label: 'Reset PIN',
+                      icon: KeyRound,
+                      onSelect: () =>
+                        window.confirm(`Reset ${a.name}'s PIN? The PIN on their device is removed (app lock and locked chats turn off) and they set a new one.`) &&
+                        void act(() => adminApi(`/accounts/${a.userId}/reset-pin`, { method: 'POST' }), `PIN reset for ${a.name}`),
                     },
                     {
                       label: 'Clear likes & dislikes',

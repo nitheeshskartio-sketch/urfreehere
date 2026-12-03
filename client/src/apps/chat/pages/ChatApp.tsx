@@ -3,6 +3,7 @@ import { Button } from '../../../ui/Button';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { BlastHost } from '../components/Effects';
 import { IncomingCallPrompt, VoiceCallLayer, useCall } from '../components/VoiceCall';
+import { AppLock } from '../components/AppLock';
 import { IdleLock } from '../components/IdleLock';
 import { LoginCodeDialog } from '../components/LoginCode';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -74,6 +75,13 @@ export default function ChatApp({ path }: { path: string }) {
   const route = parseRoute(path);
   const desktop = useMediaQuery('(min-width: 768px)');
   const wide = useMediaQuery('(min-width: 1280px)');
+  // The chat list can be hidden on wider screens for more room (remembered on this device).
+  const [listHidden, setListHidden] = useState(() => localStorage.getItem('humble:listHidden') === '1');
+  const toggleList = () =>
+    setListHidden((h) => {
+      localStorage.setItem('humble:listHidden', h ? '0' : '1');
+      return !h;
+    });
   const [dialog, setDialog] = useState<Dialog>(null);
   const [joinKey, setJoinKey] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -229,7 +237,7 @@ export default function ChatApp({ path }: { path: string }) {
   }
 
   const newsOpen = route.conv === 'news';
-  const showList = desktop || (!activeConv && !newsOpen);
+  const showList = desktop ? !(listHidden && activeConv) : !activeConv && !newsOpen;
   const showChat = !!activeConv;
   const infoInline = wide && infoOpen && activeConv;
 
@@ -275,6 +283,8 @@ export default function ChatApp({ path }: { path: string }) {
             conv={activeConv}
             showBack={!desktop}
             onBack={() => navigate('/chat')}
+            onToggleList={desktop ? toggleList : undefined}
+            listHidden={listHidden}
             onInfo={() => setInfoOpen((o) => !o)}
             onInvite={() => activeConv.groupId && setInviteFor(activeConv.groupId)}
           />
@@ -314,6 +324,7 @@ export default function ChatApp({ path }: { path: string }) {
       <IncomingCallPrompt />
       <IdleLock enabled={e.settings.idleLock} onLock={() => e.relockChats()} />
       <PanicScreen />
+      <AppLock />
       <WhatsNew />
       {/* A new deploy: everyone refreshes (after a call ends, if they're in one). */}
       <UpdateGate hold={inCall} beforeReload={() => e.saveNow()} />

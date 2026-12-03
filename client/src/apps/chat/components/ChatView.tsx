@@ -1,5 +1,7 @@
 import {
   Archive,
+  PanelLeftClose,
+  PanelLeftOpen,
   ArrowDown,
   ArrowUp,
   ShieldAlert,
@@ -69,12 +71,17 @@ export function ChatView({
   onInfo,
   onInvite,
   showBack,
+  onToggleList,
+  listHidden,
 }: {
   conv: Conversation;
   onBack: () => void;
   onInfo: () => void;
   onInvite: () => void;
   showBack: boolean;
+  /** Hide or show the chat list (wider screens). */
+  onToggleList?: () => void;
+  listHidden?: boolean;
 }) {
   const e = useEngine();
   const [replyTo, setReplyTo] = useState<StoredEvent | null>(null);
@@ -148,15 +155,6 @@ export function ChatView({
     e.markPlayed(unplayed);
     setGesture({ kind: unplayed.kind as Gesture, incoming: true });
   }, [unplayed, gesture, e]);
-
-  useEffect(() => {
-    const replay = (ev: Event) => {
-      const h = e.event(String((ev as CustomEvent).detail));
-      if (h?.conv === conv.id && (h.kind === 'hug' || h.kind === 'slap' || h.kind === 'knock')) setGesture({ kind: h.kind, incoming: h.author !== e.me });
-    };
-    window.addEventListener('urchat:hug-replay', replay);
-    return () => window.removeEventListener('urchat:hug-replay', replay);
-  }, [conv.id, e]);
 
   // Their emoji blasts across the screen the first time I open the chat after they picked or changed it.
   const unseenMood = twoPerson ? e.unseenMood(conv.peerId!) : null;
@@ -475,6 +473,17 @@ export function ChatView({
     >
       {/* Header */}
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-canvas px-2 sm:px-4">
+        {onToggleList && (
+          <button
+            type="button"
+            onClick={onToggleList}
+            className="rounded-md p-2 text-muted hover:bg-surface hover:text-ink"
+            aria-label={listHidden ? 'Show chat list' : 'Hide chat list'}
+            title={listHidden ? 'Show chat list' : 'Hide chat list'}
+          >
+            {listHidden ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
+          </button>
+        )}
         {showBack && (
           <button type="button" onClick={onBack} className="rounded-md p-2 text-muted hover:bg-surface hover:text-ink" aria-label="Back to chats">
             <ArrowLeft className="size-5" />

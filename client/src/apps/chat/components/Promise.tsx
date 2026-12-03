@@ -81,15 +81,15 @@ export function PromiseCard({ event, mine }: { event: StoredEvent; mine: boolean
   );
 }
 
-/** A hug, slap or knock inside the conversation; tap to see it again. */
-export function GestureCard({ kind, mine, onReplay }: { kind: 'hug' | 'slap' | 'knock'; mine: boolean; onReplay: () => void }) {
+/** A hug, slap or knock inside the conversation (it plays once, when it arrives). */
+export function GestureCard({ kind, mine, from }: { kind: 'hug' | 'slap' | 'knock'; mine: boolean; from?: string }) {
   return (
-    <button type="button" onClick={onReplay} className="flex items-center gap-3 text-left" title="Play again">
+    <div className="flex items-center gap-3 text-left">
       <span className="text-4xl leading-none">{kind === 'hug' ? '🤗' : kind === 'knock' ? '🚪' : '🖐️'}</span>
       <span>
         <span className="block font-semibold">{kind === 'hug' ? 'Virtual hug' : kind === 'knock' ? 'Knock knock' : 'Virtual slap'}</span>
-        <span className="block text-[12.5px] text-muted">{mine ? `You sent a ${kind}` : 'Tap to feel it again'}</span>
+        <span className="block text-[12.5px] text-muted">{mine ? `You sent a ${kind}` : from ? `From ${from}` : `A ${kind} for you`}</span>
       </span>
-    </button>
+    </div>
   );
 }

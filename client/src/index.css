@@ -72,6 +72,16 @@
   --chat-meta: 12px;
   --chat-name: 14px;
 }
+html[data-chat-text='xxxs'] {
+  --chat-text: 10px;
+  --chat-meta: 9px;
+  --chat-name: 10px;
+}
+html[data-chat-text='xxs'] {
+  --chat-text: 11px;
+  --chat-meta: 9.5px;
+  --chat-name: 11px;
+}
 html[data-chat-text='xs'] {
   --chat-text: 12px;
   --chat-meta: 10.5px;

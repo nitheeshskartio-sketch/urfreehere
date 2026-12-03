@@ -198,7 +198,7 @@ export interface Settings {
   /** Play a short sound for new messages. */
   notificationSound: boolean;
   /** Message text size. */
-  textSize: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  textSize: 'xxxs' | 'xxs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   /** Space between and inside messages. */
   density: 'comfortable' | 'compact';
   /** Clock style for message times. */
@@ -213,6 +213,8 @@ export interface Settings {
   quickReactions?: string[];
   /** Chat lock: PIN (salted PBKDF2 hash) and, optionally, a fingerprint / face passkey on this device. */
   chatLock?: ChatLockConfig | null;
+  /** Ask for the PIN every time Humble opens (and when coming back to it). */
+  appLock?: boolean;
 }
 
 export interface ChatLockConfig {
@@ -220,6 +222,8 @@ export interface ChatLockConfig {
   hash: string;
   /** WebAuthn credential ID (base64url) for unlocking with fingerprint / face. */
   credId?: string;
+  /** When this PIN was set (an admin reset removes PINs set before it). */
+  setAt?: number;
 }
 
 /** A link's title, description, site and small picture, attached by the sender. */

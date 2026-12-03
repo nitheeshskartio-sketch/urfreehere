@@ -872,6 +872,7 @@ export class ChatEngine {
   private async onAuthed(account: AccountInfo | null, enabled: boolean, links: AccountLinks | null = null) {
     this.accountsEnabled = enabled;
     if (account?.meterResetAt && this.identity) this.setMeterReset(this.identity.userId, account.meterResetAt);
+    if (account?.pinResetAt) this.applyPinReset(account.pinResetAt);
     if (this.identity) account?.supporter ? this.supporters.add(this.identity.userId) : this.supporters.delete(this.identity.userId);
     void this.fetchNews();
     let loginDone: ((r: 'found') => void) | null = null;
@@ -1033,6 +1034,7 @@ export class ChatEngine {
       onInviteResult: (r) => this.onInviteResult(r.groupId, r.accepted, r.by, r.reason),
       onRelay: (from, data) => this.onRelay(from, data),
       onMeterReset: (userId, at) => this.setMeterReset(userId, at),
+      onPinReset: (at) => this.applyPinReset(at),
       onMail: () => void this.fetchMail(),
       onNews: () => void this.fetchNews(),
       },
@@ -3293,6 +3295,15 @@ export class ChatEngine {
   }
 
   // ------------------------------------------------------- chat lock
+
+  /** The admin reset my PIN: a PIN set before then is removed, with the chat locks and app PIN. */
+  applyPinReset(at: number) {
+    const cfg = this.settings.chatLock;
+    if (!cfg || (cfg.setAt ?? 0) >= at) return;
+    for (const c of this.convs.values()) if (c.locked) this.setConvLocked(c.id, false);
+    void this.updateSettings({ chatLock: null, appLock: false });
+    this.toast('The admin reset your PIN. Set a new one in Settings → Privacy.', 'success');
+  }
 
   isLocked(conv: ConvId) {
     return !!this.convs.get(conv)?.locked && !!this.settings.chatLock && !this.unlocked.has(conv);

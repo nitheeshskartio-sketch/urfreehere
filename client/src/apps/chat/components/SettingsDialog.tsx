@@ -153,6 +153,8 @@ function AppearanceSettings() {
           label="Text size"
           value={s.textSize}
           options={[
+            ['xxxs', 'Smallest'],
+            ['xxs', 'Tiny'],
             ['xs', 'Extra small'],
             ['sm', 'Small'],
             ['md', 'Medium'],
@@ -252,11 +254,13 @@ function ChatLockSettings() {
   const e = useEngine();
   const cfg = e.settings.chatLock;
   const [step, setStep] = useState<null | 'verify-change' | 'change' | 'verify-off' | 'new'>(null);
+  /** Turn on the app PIN once the new PIN is saved. */
+  const [appAfterSetup, setAppAfterSetup] = useState(false);
   const lockedCount = [...e.convs.values()].filter((c) => c.locked).length;
   return (
     <div className="rounded-lg border border-line p-3.5">
       <p className="flex items-center gap-2 text-sm font-medium text-ink">
-        <Lock className="size-4 text-accent" /> Chat lock
+        <Lock className="size-4 text-accent" /> PIN lock
       </p>
       <p className="mt-1 text-[13px] leading-relaxed text-muted">
         {cfg
@@ -270,7 +274,7 @@ function ChatLockSettings() {
               Change PIN
             </Button>
             <Button size="sm" variant="danger" onClick={() => setStep('verify-off')}>
-              Turn off chat lock
+              Turn off PIN lock
             </Button>
           </>
         ) : (
@@ -279,26 +283,44 @@ function ChatLockSettings() {
           </Button>
         )}
       </div>
+      <div className="mt-3 border-t border-line pt-3">
+        <Toggle
+          checked={!!e.settings.appLock && !!cfg}
+          onChange={(v) => {
+            if (v && !cfg) {
+              setAppAfterSetup(true);
+              setStep('new');
+            } else void e.updateSettings({ appLock: v });
+          }}
+          label="Ask for the PIN every time Humble opens"
+          hint="Locks the whole app. Humble asks for the PIN when it opens and when you come back to it after a few seconds away."
+        />
+      </div>
       {step === 'verify-change' && <UnlockDialog title="Enter your current PIN" onClose={() => setStep(null)} onUnlocked={() => setStep('change')} />}
       {(step === 'change' || step === 'new') && (
         <LockSetupDialog
           title={step === 'new' ? 'Set a chat lock PIN' : 'Set a new PIN'}
-          onClose={() => setStep(null)}
+          onClose={() => {
+            setStep(null);
+            setAppAfterSetup(false);
+          }}
           onDone={() => {
             setStep(null);
+            if (appAfterSetup) void e.updateSettings({ appLock: true });
+            setAppAfterSetup(false);
             e.toast('PIN saved', 'success');
           }}
         />
       )}
       {step === 'verify-off' && (
         <UnlockDialog
-          title="Turn off chat lock"
+          title="Turn off PIN lock"
           onClose={() => setStep(null)}
           onUnlocked={() => {
             setStep(null);
             for (const c of e.convs.values()) if (c.locked) e.setConvLocked(c.id, false);
-            void e.updateSettings({ chatLock: null });
-            e.toast('Chat lock is off. All chats are unlocked.', 'success');
+            void e.updateSettings({ chatLock: null, appLock: false });
+            e.toast('Chat lock is off. All chats are unlocked and the app PIN is off.', 'success');
           }}
         />
       )}

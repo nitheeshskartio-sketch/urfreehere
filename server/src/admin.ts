@@ -46,6 +46,7 @@ interface ChatAdmin {
   inviteCount(): number;
   kick(userId: string, reason: 'deleted' | 'banned'): boolean;
   meterReset(userId: string, at: number): void;
+  pinReset(userId: string, at: number): void;
   forgetPush(userId: string): Promise<void>;
   relayStats(): { enabled: boolean; mbPerUserPerHour: number; mbLastHour: number };
   newsChanged(): void;
@@ -281,6 +282,17 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     opts.chat.newsChanged();
     audit(req, 'Removed a post from the Humble chat');
     res.json({ ok: true });
+  });
+
+  router.post('/accounts/:id/reset-pin', async (req, res) => {
+    const a = needAccounts(res);
+    const id = idParam(req, res);
+    if (!a || !id) return;
+    const at = await a.resetPin(id).catch(() => null);
+    if (!at) return res.status(404).json({ error: 'NOT_FOUND' });
+    opts.chat.pinReset(id, at);
+    audit(req, `Reset the PIN for ${id}`);
+    res.json({ ok: true, at });
   });
 
   router.post('/accounts/:id/reset-meter', async (req, res) => {
