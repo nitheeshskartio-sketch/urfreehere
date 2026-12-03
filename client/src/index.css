@@ -242,6 +242,21 @@ html[data-season] .season-av::before {
   opacity: 0.85;
   pointer-events: none;
 }
+/* ☕ Supporters: a soft gold ring, just outside the festive ring. */
+.supporter-ring {
+  position: absolute;
+  inset: -4px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: conic-gradient(from 210deg, #f4d27a, #c8962e, #fff0c2, #b9852a, #f4d27a);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 3px rgb(232 184 74 / 0.45));
+  pointer-events: none;
+}
+
 /* A small ornament only on large pictures (profile and group info), never in lists or messages. */
 html[data-season] .season-av.season-orn::after {
   content: var(--season-ornament);

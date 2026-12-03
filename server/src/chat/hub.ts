@@ -741,6 +741,12 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
     newsChanged: () => nsp.emit('news:changed'),
     /** Admin reset someone's likes and dislikes: tell them and everyone watching them right away. */
     forgetPush: (userId: string) => push.forgetUser(userId),
+    /** Admin gave or took someone's ☕ badge: tell them and everyone watching them right away. */
+    supporterChanged(userId: string, on: boolean) {
+      const payload = { userId, on };
+      emitTo(userId, 'supporter', payload);
+      for (const w of watchers.get(userId) ?? []) emitTo(w, 'supporter', payload);
+    },
     /** Admin reset someone's PIN: tell their device (only theirs) right away. */
     pinReset(userId: string, at: number) {
       emitTo(userId, 'pin:reset', { at });

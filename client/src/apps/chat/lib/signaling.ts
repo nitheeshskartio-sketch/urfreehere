@@ -71,6 +71,8 @@ export interface SignalingHandlers {
   onMeterReset(userId: UserId, at: number): void;
   /** The admin reset my PIN. */
   onPinReset(at: number): void;
+  /** The admin gave or took someone's ☕ supporter badge (me, or someone I watch). */
+  onSupporter(userId: UserId, on: boolean): void;
   /** Mail is waiting in the mailbox. */
   onMail(): void;
   /** The official Humble chat changed. */
@@ -134,6 +136,9 @@ export class ChatSignaling {
     this.socket.on('relay', (p: { from: UserId; data: unknown }) => handlers.onRelay(p.from, p.data));
     this.socket.on('mail:new', () => handlers.onMail());
     this.socket.on('news:changed', () => handlers.onNews());
+    this.socket.on('supporter', (p: { userId: UserId; on: boolean }) => {
+      if (typeof p?.userId === 'string') handlers.onSupporter(p.userId, p.on === true);
+    });
     this.socket.on('pin:reset', (p: { at: number }) => {
       if (Number.isFinite(p?.at)) handlers.onPinReset(p.at);
     });

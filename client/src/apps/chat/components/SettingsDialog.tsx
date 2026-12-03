@@ -436,6 +436,14 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
 
       {tab === 'profile' && (
         <div className="space-y-5 p-4 sm:p-5">
+          {e.isSupporter(e.me) && (
+            <p className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2.5 text-[13px] leading-relaxed text-warning-text">
+              <span className="text-lg">☕</span>
+              <span>
+                <span className="font-semibold">You're a Humble supporter.</span> Thank you! Others see ☕ next to your name and a gold ring around your picture.
+              </span>
+            </p>
+          )}
           <AvatarPicker value={avatar} onChange={setAvatar} name={name} />
           <Field label="Display name">
             <input className={inputClass} value={name} onChange={(ev) => setName(ev.target.value)} maxLength={60} />
@@ -467,7 +475,14 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
           <div className="flex items-center gap-3">
             <Avatar avatar={p.avatar} name={p.name} seed={e.me} size={48} />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{p.name}</p>
+              <p className="truncate font-semibold">
+                {p.name}
+                {e.isSupporter(e.me) && (
+                  <span className="ml-1" title="Supporter" aria-label="Supporter">
+                    ☕
+                  </span>
+                )}
+              </p>
               <p className="font-mono text-sm tracking-wider text-ink-soft">{formatUserId(e.me)}</p>
             </div>
             <CopyButton text={e.me} size="sm" />

@@ -483,6 +483,11 @@ function ConversationRow({
           <span className="flex items-baseline gap-2">
             <span className={`chat-name min-w-0 flex-1 truncate ${unread ? 'font-bold' : 'font-medium'}`}>
               {title}
+              {conv.type === 'dm' && !self && conv.peerId && e.isSupporter(conv.peerId) && (
+                <span className="ml-1" title="Supporter" aria-label="Supporter">
+                  ☕
+                </span>
+              )}
               {conv.type === 'dm' && !self && conv.peerId && e.isBirthday(conv.peerId) && (
                 <span className="ml-1" title="Birthday today" aria-label="Birthday today">
                   🎂

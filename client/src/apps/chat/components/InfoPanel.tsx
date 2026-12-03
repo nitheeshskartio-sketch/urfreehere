@@ -53,6 +53,7 @@ function ContactInfo({ conv }: { conv: Conversation }) {
       <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
         <Avatar avatar={e.profile?.avatar} name={e.profile?.name ?? ''} seed={id} size={96} />
         <h3 className="mt-3 text-lg font-semibold">{e.convTitle(conv)}</h3>
+        {e.isSupporter(e.me) && <p className="mt-1 text-[13px] font-medium text-warning-text">☕ Humble supporter</p>}
         <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted">
           Your personal chat. Everything here is saved only on this device. It isn't sent to anyone, isn't stored on the server, and doesn't notify.
         </p>
@@ -212,7 +213,14 @@ function GroupInfo({ conv, onInvite, onOpenChat }: { conv: Conversation; onInvit
                 <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => m.userId !== e.me && onOpenChat(m.userId)} disabled={m.userId === e.me}>
                   <Avatar avatar={e.profileOf(m.userId)?.avatar} name={e.nameOf(m.userId)} seed={m.userId} size={36} online={m.userId === e.me ? undefined : online} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{m.userId === e.me ? 'You' : e.nameOf(m.userId)}</span>
+                    <span className="block truncate text-sm font-medium">
+                      {m.userId === e.me ? 'You' : e.nameOf(m.userId)}
+                      {e.isSupporter(m.userId) && (
+                        <span className="ml-1" title="Supporter" aria-label="Supporter">
+                          ☕
+                        </span>
+                      )}
+                    </span>
                     <span className="block truncate text-[12px] text-muted">{e.profileOf(m.userId)?.status || formatUserId(m.userId)}</span>
                   </span>
                 </button>

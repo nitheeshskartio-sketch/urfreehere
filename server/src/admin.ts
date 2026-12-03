@@ -47,6 +47,7 @@ interface ChatAdmin {
   kick(userId: string, reason: 'deleted' | 'banned'): boolean;
   meterReset(userId: string, at: number): void;
   pinReset(userId: string, at: number): void;
+  supporterChanged(userId: string, on: boolean): void;
   forgetPush(userId: string): Promise<void>;
   relayStats(): { enabled: boolean; mbPerUserPerHour: number; mbLastHour: number };
   newsChanged(): void;
@@ -262,6 +263,7 @@ export function attachAdmin(app: Express, opts: AdminOptions) {
     if (!a || !id) return;
     const on = (req.body as { on?: unknown } | null)?.on === true;
     if (!(await a.setSupporter(id, on).catch(() => false))) return res.status(404).json({ error: 'NOT_FOUND' });
+    opts.chat.supporterChanged(id, on);
     audit(req, `${on ? 'Gave' : 'Removed'} the supporter badge ${on ? 'to' : 'from'} ${id}`);
     res.json({ ok: true });
   });

@@ -14,6 +14,9 @@ function festiveLook(key: string) {
   return l;
 }
 
+/** ☕ supporters (user IDs): their pictures get a soft gold ring. Kept up to date by the chat engine. */
+export const goldSeeds = new Set<string>();
+
 /** Profile or group picture: uploaded image, illustration, generated pattern, or initials. */
 export function Avatar({
   avatar,
@@ -71,6 +74,7 @@ export function Avatar({
       style={{ ...style, ['--av' as string]: `${size}px` }}
       data-sv={size >= 28 ? festiveLook(seed ?? name).look : undefined}
     >
+      {!group && seed && size >= 18 && goldSeeds.has(seed) && <span className="supporter-ring" aria-hidden />}
       <span className="block size-full overflow-hidden rounded-full bg-surface">{inner}</span>
       {online !== undefined && (
         <span

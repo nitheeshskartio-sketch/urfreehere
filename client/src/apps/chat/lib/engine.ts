@@ -1,4 +1,5 @@
 import { db } from './db';
+import { goldSeeds } from '../../../ui/avatar/Avatar';
 import { setClockFormat } from './time';
 import { canonical, randomId, sha256Hex, b64url, fromB64url, base32Decode } from './encoding';
 import { TransferCancelled, receiveFile, sendFile } from './files';
@@ -873,7 +874,7 @@ export class ChatEngine {
     this.accountsEnabled = enabled;
     if (account?.meterResetAt && this.identity) this.setMeterReset(this.identity.userId, account.meterResetAt);
     if (account?.pinResetAt) this.applyPinReset(account.pinResetAt);
-    if (this.identity) account?.supporter ? this.supporters.add(this.identity.userId) : this.supporters.delete(this.identity.userId);
+    if (this.identity) this.setSupporter(this.identity.userId, !!account?.supporter);
     void this.fetchNews();
     let loginDone: ((r: 'found') => void) | null = null;
     if (this.authMode === 'login') {
@@ -969,8 +970,7 @@ export class ChatEngine {
       // The ID is derived from the key, so the server can't hand out a wrong key unnoticed.
       if (!(await keyMatchesId(p.publicKey, p.userId))) continue;
       found.add(p.userId);
-      if (p.supporter) this.supporters.add(p.userId);
-      else this.supporters.delete(p.userId);
+      this.setSupporter(p.userId, !!p.supporter, true);
       this.directoryKeys.set(p.userId, p.publicKey as PublicJwk);
       this.setMeterReset(p.userId, p.meterResetAt);
       this.setProfile(p.userId, p);
@@ -1035,6 +1035,7 @@ export class ChatEngine {
       onRelay: (from, data) => this.onRelay(from, data),
       onMeterReset: (userId, at) => this.setMeterReset(userId, at),
       onPinReset: (at) => this.applyPinReset(at),
+      onSupporter: (userId, on) => this.setSupporter(userId, on),
       onMail: () => void this.fetchMail(),
       onNews: () => void this.fetchNews(),
       },
@@ -2391,6 +2392,37 @@ export class ChatEngine {
 
   isSupporter(userId: UserId) {
     return this.supporters.has(userId);
+  }
+
+  /** The "thank you, supporter" card is waiting to be seen (once, when I become one). */
+  supporterThanks = false;
+
+  /** The directory (or the admin, live) says who's a ☕ supporter. */
+  setSupporter(userId: UserId, on: boolean, quiet = false) {
+    const was = this.supporters.has(userId);
+    if (on) {
+      this.supporters.add(userId);
+      goldSeeds.add(userId);
+    } else {
+      this.supporters.delete(userId);
+      goldSeeds.delete(userId);
+    }
+    if (userId === this.me && on) {
+      void db.get<boolean>('kv', 'supporterThanked').then((seen) => {
+        if (!seen && this.supporters.has(this.me)) {
+          this.supporterThanks = true;
+          this.notify();
+        }
+      });
+    }
+    if (userId === this.me && !on) void db.delete('kv', 'supporterThanked');
+    if (was !== on && !quiet) this.notify();
+  }
+
+  dismissSupporterThanks() {
+    this.supporterThanks = false;
+    void db.put('kv', true, 'supporterThanked');
+    this.notify();
   }
 
   // ------------------------------------------------ connection doctor

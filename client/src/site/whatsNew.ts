@@ -4,6 +4,9 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '3.0': [
+    '☕ Supporters now shine: ☕ next to their name everywhere and a soft gold ring around their picture',
+  ],
   '2.9': [
     '🔒 Lock button at the top: lock Humble behind your PIN in one click (or Ctrl+Shift+L)',
   ],

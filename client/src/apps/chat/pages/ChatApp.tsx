@@ -4,6 +4,7 @@ import { Avatar } from '../../../ui/avatar/Avatar';
 import { BlastHost } from '../components/Effects';
 import { IncomingCallPrompt, VoiceCallLayer, useCall } from '../components/VoiceCall';
 import { AppLock } from '../components/AppLock';
+import { SupporterThanks } from '../components/SupporterThanks';
 import { IdleLock } from '../components/IdleLock';
 import { LoginCodeDialog } from '../components/LoginCode';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -325,6 +326,7 @@ export default function ChatApp({ path }: { path: string }) {
       <IdleLock enabled={e.settings.idleLock} onLock={() => e.relockChats()} />
       <PanicScreen />
       <AppLock />
+      <SupporterThanks />
       <WhatsNew />
       {/* A new deploy: everyone refreshes (after a call ends, if they're in one). */}
       <UpdateGate hold={inCall} beforeReload={() => e.saveNow()} />
