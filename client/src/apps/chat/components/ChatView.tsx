@@ -233,6 +233,21 @@ export function ChatView({
     if (atBottom.current) el.scrollTop = el.scrollHeight;
   });
 
+  // Photos, stickers and previews finish loading after the chat is drawn and make
+  // it taller: stay at the bottom while that happens (if you were at the bottom).
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(inner);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [conv.id, locked]);
+
   const onScroll = () => {
     const el = scroller.current!;
     // Is the "unread messages" line above what's on screen?
@@ -643,32 +658,34 @@ export function ChatView({
       {/* Messages */}
       {!locked && (
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 py-3 sm:px-6">
-        {events.length === 0 && !conv.joining && (
-          <div className="mx-auto mt-10 max-w-sm rounded-xl bg-panel/80 px-5 py-4 text-center text-sm text-muted shadow-card">
-            {self
-              ? 'Your personal space. Keep notes, links, photos and files here. They stay only on this device and are never sent anywhere.'
-              : isGroup
-                ? 'No messages yet. Say hello to the group.'
-                : `No messages yet. Messages to ${title} are delivered directly when you're both online.`}
-          </div>
-        )}
-        {start > 0 && (
-          <button type="button" onClick={loadOlder} className="mx-auto mb-2 block rounded-full bg-surface px-3 py-1 text-[12px] font-medium text-accent hover:bg-subtle">
-            Load older messages
-          </button>
-        )}
-        <MessageList
-          events={shown}
-          hasOlder={start > 0}
-          isGroup={isGroup}
-          onReply={setReplyTo}
-          onOpenImage={(id) => setViewer(Math.max(0, images.indexOf(id)))}
-          onJump={jumpTo}
-          actions={actions}
-          selected={selected}
-          term={term.length >= 2 ? term : ''}
-          unread={unreadMark?.conv === conv.id ? unreadMark : null}
-        />
+        <div ref={content}>
+          {events.length === 0 && !conv.joining && (
+            <div className="mx-auto mt-10 max-w-sm rounded-xl bg-panel/80 px-5 py-4 text-center text-sm text-muted shadow-card">
+              {self
+                ? 'Your personal space. Keep notes, links, photos and files here. They stay only on this device and are never sent anywhere.'
+                : isGroup
+                  ? 'No messages yet. Say hello to the group.'
+                  : `No messages yet. Messages to ${title} are delivered directly when you're both online.`}
+            </div>
+          )}
+          {start > 0 && (
+            <button type="button" onClick={loadOlder} className="mx-auto mb-2 block rounded-full bg-surface px-3 py-1 text-[12px] font-medium text-accent hover:bg-subtle">
+              Load older messages
+            </button>
+          )}
+          <MessageList
+            events={shown}
+            hasOlder={start > 0}
+            isGroup={isGroup}
+            onReply={setReplyTo}
+            onOpenImage={(id) => setViewer(Math.max(0, images.indexOf(id)))}
+            onJump={jumpTo}
+            actions={actions}
+            selected={selected}
+            term={term.length >= 2 ? term : ''}
+            unread={unreadMark?.conv === conv.id ? unreadMark : null}
+          />
+        </div>
       </div>
       )}
 
