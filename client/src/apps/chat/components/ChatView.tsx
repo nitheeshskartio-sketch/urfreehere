@@ -219,13 +219,19 @@ export function ChatView({
   }, [start]);
 
   // Stick to the bottom when new messages arrive (if already there, or the message is mine).
+  // Checked after every update against the last message seen, so it can't be missed.
   const lastId = events[events.length - 1]?.id;
   const lastMine = events[events.length - 1]?.author === e.me;
+  const seenLast = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
+    const key = `${conv.id}:${lastId}`;
+    if (seenLast.current === key) return;
+    seenLast.current = key;
     const el = scroller.current;
     if (!el) return;
-    if (atBottom.current || lastMine) el.scrollTop = el.scrollHeight;
-  }, [lastId, lastMine, conv.id]);
+    if (lastMine) atBottom.current = true;
+    if (atBottom.current) el.scrollTop = el.scrollHeight;
+  });
 
   const onScroll = () => {
     const el = scroller.current!;

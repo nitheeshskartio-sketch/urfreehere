@@ -3,6 +3,9 @@
  * Add an entry with every release (newest first). Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '2.4': [
+    '⬇️ Sending a message always takes you to the bottom of the chat, even after jumping to unread messages',
+  ],
   '2.3': [
     '📰 The official Humble chat: news from us, react to let us know what you think',
     '✍️ Formatting: *bold*, _italic_, ~strike~, `code`, "- " lists and ||spoilers||',
