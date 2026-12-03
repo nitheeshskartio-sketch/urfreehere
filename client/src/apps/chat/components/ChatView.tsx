@@ -275,6 +275,7 @@ export function ChatView({
       line.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
       atBottom.current = false;
       unreadJumped.current = unreadMark.id;
+      wantUnread.current = false;
       return;
     }
     const i = events.findIndex((x) => x.id === unreadMark.id);
@@ -282,11 +283,16 @@ export function ChatView({
   };
   const toUnreadRef = useRef(toUnread);
   toUnreadRef.current = toUnread;
-  // Jump to the "unread messages" line once, when the chat opens (not again when new messages arrive).
+  // Opening a chat stays at the bottom. The "N unread" button jumps to the
+  // "unread messages" line; if older messages had to load first, finish the jump here.
   const unreadJumped = useRef<string | null>(null);
+  const wantUnread = useRef(false);
   useEffect(() => {
-    if (!unreadMark || unreadMark.conv !== conv.id || unreadJumped.current === unreadMark.id) return;
-    const t = window.setTimeout(() => toUnreadRef.current(), 60);
+    wantUnread.current = false;
+  }, [conv.id]);
+  useEffect(() => {
+    if (!wantUnread.current || !unreadMark || unreadMark.conv !== conv.id) return;
+    const t = window.setTimeout(() => toUnreadRef.current(true), 60);
     return () => window.clearTimeout(t);
   }, [unreadMark, start]); // eslint-disable-line react-hooks/exhaustive-deps
   // I sent something: I've caught up, so the "unread" line goes and the chat stays at the bottom.
@@ -669,7 +675,10 @@ export function ChatView({
       {unreadAbove && unreadMark && !locked && (
         <button
           type="button"
-          onClick={() => toUnread(true)}
+          onClick={() => {
+            wantUnread.current = true;
+            toUnread(true);
+          }}
           className="absolute right-4 top-[72px] z-10 flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5 text-[12.5px] font-semibold text-accent shadow-pop hover:bg-surface"
         >
           <ArrowUp className="size-3.5" />

@@ -3,6 +3,9 @@
  * Add an entry with every release (newest first). Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '2.5': [
+    '⬇️ Chats open at your newest message. Tap "N unread" to go to the first unread one',
+  ],
   '2.4': [
     '⬇️ Sending a message always takes you to the bottom of the chat, even after jumping to unread messages',
   ],
