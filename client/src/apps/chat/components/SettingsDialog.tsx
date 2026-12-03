@@ -253,7 +253,7 @@ function NotificationToggles() {
 function ChatLockSettings() {
   const e = useEngine();
   const cfg = e.settings.chatLock;
-  const [step, setStep] = useState<null | 'verify-change' | 'change' | 'verify-off' | 'new'>(null);
+  const [step, setStep] = useState<null | 'verify-change' | 'change' | 'verify-off' | 'new' | 'verify-app-off'>(null);
   /** Turn on the app PIN once the new PIN is saved. */
   const [appAfterSetup, setAppAfterSetup] = useState(false);
   const lockedCount = [...e.convs.values()].filter((c) => c.locked).length;
@@ -290,12 +290,28 @@ function ChatLockSettings() {
             if (v && !cfg) {
               setAppAfterSetup(true);
               setStep('new');
-            } else void e.updateSettings({ appLock: v });
+            } else if (!v) setStep('verify-app-off');
+            else void e.updateSettings({ appLock: true });
           }}
           label="Ask for the PIN every time Humble opens"
-          hint="Locks the whole app. Humble asks for the PIN when it opens and when you come back to it after a few seconds away."
+          hint={
+            cfg
+              ? `${e.settings.appLock ? 'On' : 'Off'}. Humble asks for the PIN when it opens and when you come back to it after a few seconds away. Lock it any time with the 🔒 button at the top or Ctrl+Shift+L.`
+              : 'Locks the whole app. Turning this on asks you to set a PIN first.'
+          }
         />
       </div>
+      {step === 'verify-app-off' && (
+        <UnlockDialog
+          title="Stop asking for the PIN"
+          onClose={() => setStep(null)}
+          onUnlocked={() => {
+            setStep(null);
+            void e.updateSettings({ appLock: false });
+            e.toast('Humble no longer asks for the PIN when it opens.', 'success');
+          }}
+        />
+      )}
       {step === 'verify-change' && <UnlockDialog title="Enter your current PIN" onClose={() => setStep(null)} onUnlocked={() => setStep('change')} />}
       {(step === 'change' || step === 'new') && (
         <LockSetupDialog

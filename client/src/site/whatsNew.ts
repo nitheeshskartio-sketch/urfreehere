@@ -4,6 +4,9 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '2.9': [
+    '🔒 Lock button at the top: lock Humble behind your PIN in one click (or Ctrl+Shift+L)',
+  ],
   '2.8': [
     '🔐 App PIN: Humble can ask for your PIN every time it opens (Settings → Privacy)',
     '🔠 Two smaller text sizes: Tiny and Smallest',

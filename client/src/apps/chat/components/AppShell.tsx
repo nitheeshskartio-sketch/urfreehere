@@ -1,4 +1,4 @@
-import { Bell, BellOff, MessageSquare, Search, Settings, X } from 'lucide-react';
+import { Bell, BellOff, Lock, MessageSquare, Search, Settings, X } from 'lucide-react';
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { AdminLoginDialog } from '../../../admin/AdminLogin';
 import { navigate } from '../../../lib/router';
@@ -9,6 +9,7 @@ import { ThemeToggle } from '../../../ui/ThemeToggle';
 import { InstallButton } from '../../../ui/InstallButton';
 import { CoffeeButton } from '../../../site/coffee/CoffeeButton';
 import { useEngine } from '../hooks';
+import { lockApp } from './AppLock';
 import { enableDesktopNotifications, notificationPermission } from '../lib/notify';
 import { APP_VERSION } from '../../../version';
 import type { SeasonInfo } from '../../../site/season';
@@ -44,6 +45,28 @@ function NotifyBell() {
       title={label}
     >
       {on ? <Bell className="size-[18px]" fill="currentColor" /> : <BellOff className="size-[18px]" />}
+    </button>
+  );
+}
+
+/** Lock Humble behind the PIN now (next to the coffee button). */
+function LockButton({ onSetup }: { onSetup: () => void }) {
+  const e = useEngine();
+  const hasPin = !!e.settings.chatLock;
+  const label = hasPin ? 'Lock Humble (Ctrl+Shift+L)' : 'Lock Humble: set a PIN first';
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (hasPin) return lockApp();
+        e.toast('Set a PIN in Settings → Privacy first, then this button locks Humble.');
+        onSetup();
+      }}
+      className="rounded-md p-2 text-muted transition-colors hover:bg-subtle hover:text-ink"
+      aria-label={label}
+      title={label}
+    >
+      <Lock className="size-[18px]" />
     </button>
   );
 }
@@ -118,6 +141,7 @@ export function TopBar({ query, onQuery, onProfile, season }: { query: string; o
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
         <InstallButton compact />
         <NotifyBell />
+        <LockButton onSetup={onProfile} />
         <CoffeeButton />
         <ThemeToggle />
         <button type="button" onClick={onProfile} className="rounded-full p-0.5 hover:bg-subtle" aria-label={`Profile and settings (${status})`} title={`${me.name} · ${status}`}>

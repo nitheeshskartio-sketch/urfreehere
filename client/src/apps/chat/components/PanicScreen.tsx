@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { SiteMark } from '../../../site/Logo';
 import { useEngine } from '../hooks';
+import { lockApp } from './AppLock';
 
 /**
- * Panic hide: Ctrl+Shift+L (⌘+Shift+L), or triple-click / triple-tap the
+ * Panic hide: Ctrl+Shift+L (⌘+Shift+L; with a PIN set it locks the app
+ * behind the PIN instead), or triple-click / triple-tap the
  * logo. Every locked chat locks again and a plain screen covers the app.
  * Unlike the idle lock, moving the mouse doesn't bring it back: it takes a
  * deliberate tap or key.
@@ -19,7 +21,9 @@ export function PanicScreen() {
     const key = (ev: KeyboardEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'l') {
         ev.preventDefault();
-        panic();
+        // With a PIN set, lock Humble behind it; otherwise cover the screen.
+        if (e.settings.chatLock) lockApp();
+        else panic();
       }
     };
     window.addEventListener('humble:panic', panic);
