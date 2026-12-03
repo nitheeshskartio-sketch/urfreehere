@@ -408,42 +408,8 @@ export function Message({
         )}
         {moreAt && <ReactionPicker x={moreAt.x} y={moreAt.y} onPick={(em) => react(em)} onClose={() => setMoreAt(null)} />}
         {!revoked && reactions.order.length > 0 && (
-          <div className={`relative z-[1] -mt-1 mb-0.5 flex max-w-full flex-wrap gap-1 px-1 ${mine ? 'mr-5 justify-end' : 'ml-1'}`}>
-            {reactions.order.map((id) => {
-              const q = REACTIONS.find((x) => x.id === id);
-              const r = { id, emoji: q?.emoji ?? id, label: q?.label ?? id };
-              // Who reacted, shown on the chip: "You", or first names.
-              const names = reactions.who[r.id].map((u) => (u === e.me ? 'You' : e.nameOf(u).split(' ')[0]));
-              const label = names.length <= 2 ? names.join(' & ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => react(r.id)}
-                  aria-pressed={reactions.mine === r.id}
-                  aria-label={`${r.label} from ${names.join(', ')}${reactions.mine === r.id ? '. Click to remove yours' : ''}`}
-                  title={`${r.emoji} ${names.join(', ')}${reactions.mine === r.id ? ' (click to remove yours)' : ''}`}
-                  className={`relative z-[1] inline-flex h-6 max-w-[220px] items-center gap-1.5 rounded-full border px-2 text-[12px] font-medium shadow-sm ${
-                    reactions.mine === r.id ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-panel text-ink-soft hover:border-accent/50'
-                  }`}
-                >
-                  <span className="text-[13px] leading-none">{r.emoji}</span>
-                  <span className="flex -space-x-1" aria-hidden>
-                    {reactions.who[r.id].slice(0, 3).map((u) => (
-                      <Avatar
-                        key={u}
-                        avatar={u === e.me ? e.profile?.avatar : e.profileOf(u)?.avatar}
-                        name={u === e.me ? e.profile?.name ?? '' : e.nameOf(u)}
-                        seed={u}
-                        size={16}
-                        className="rounded-full ring-1 ring-panel"
-                      />
-                    ))}
-                  </span>
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
+          <div className={`relative z-[1] -mt-1 mb-0.5 flex max-w-full px-1 hover:z-40 focus-within:z-40 ${mine ? 'mr-5 justify-end' : 'ml-1'}`}>
+            <ReactionBar reactions={reactions} onReact={react} />
           </div>
         )}
       </div>
@@ -489,6 +455,101 @@ function ReadByDialog({ event, onClose }: { event: StoredEvent; onClose: () => v
         <p className="text-[12px] text-muted">People who joined after this message aren't listed. Read receipts arrive when their app is open.</p>
       </div>
     </Modal>
+  );
+}
+
+type Reactions = ReturnType<ReturnType<typeof useEngine>['reactionsOf']>;
+const emojiOf = (id: string) => REACTIONS.find((x) => x.id === id)?.emoji ?? id;
+const labelOf = (id: string) => REACTIONS.find((x) => x.id === id)?.label ?? id;
+
+/**
+ * Reactions as one compact pill: each emoji once, with a count when more than
+ * one person used it. Hover (or focus) an emoji to see who; click it to add or
+ * take back yours. On touch screens a tap opens the list of who reacted.
+ */
+function ReactionBar({ reactions, onReact }: { reactions: Reactions; onReact: (r: string) => void }) {
+  const e = useEngine();
+  const [sheet, setSheet] = useState(false);
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const total = reactions.order.reduce((n, id) => n + (reactions.counts[id] ?? 0), 0);
+  const nameOf = (u: string) => (u === e.me ? 'You' : e.nameOf(u));
+  return (
+    <>
+      <div className="inline-flex h-7 items-center rounded-full border border-line bg-panel px-0.5 shadow-sm" role="group" aria-label={`Reactions: ${total}`}>
+        {reactions.order.map((id) => {
+          const who = reactions.who[id] ?? [];
+          const mineHere = reactions.mine === id;
+          const names = who.map(nameOf);
+          return (
+            <span key={id} className="group/rx relative">
+              <button
+                type="button"
+                onClick={() => (coarse ? setSheet(true) : onReact(id))}
+                aria-pressed={mineHere}
+                aria-label={`${labelOf(id)}: ${names.join(', ')}${mineHere ? '. Click to remove yours' : ''}`}
+                className={`inline-flex h-6 items-center gap-0.5 rounded-full px-1.5 text-[12px] font-semibold tabular-nums transition-colors ${
+                  mineHere ? 'bg-accent-soft text-accent' : 'text-ink-soft hover:bg-surface'
+                }`}
+              >
+                <span className="text-[14px] leading-none">{emojiOf(id)}</span>
+                {who.length > 1 && <span>{who.length}</span>}
+              </button>
+              {/* Who reacted with this emoji: shown on hover or keyboard focus. */}
+              <span
+                role="tooltip"
+                className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 w-max max-w-[220px] -translate-x-1/2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left opacity-0 shadow-pop transition-opacity group-focus-within/rx:visible group-focus-within/rx:opacity-100 group-hover/rx:visible group-hover/rx:opacity-100 [@media(pointer:coarse)]:hidden"
+              >
+                <span className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-muted">
+                  <span className="text-[14px]">{emojiOf(id)}</span>
+                  {labelOf(id) !== id ? labelOf(id) : ''} · {who.length}
+                </span>
+                {who.slice(0, 8).map((u) => (
+                  <span key={u} className="flex items-center gap-1.5 py-0.5 text-[12.5px] text-ink">
+                    <Avatar avatar={u === e.me ? e.profile?.avatar : e.profileOf(u)?.avatar} name={u === e.me ? (e.profile?.name ?? '') : e.nameOf(u)} seed={u} size={18} />
+                    <span className="truncate">{nameOf(u)}</span>
+                  </span>
+                ))}
+                {who.length > 8 && <span className="block pt-0.5 text-[11.5px] text-muted">and {who.length - 8} more</span>}
+                {mineHere && <span className="block pt-1 text-[11px] text-muted">Click to remove yours</span>}
+              </span>
+            </span>
+          );
+        })}
+        {reactions.order.length > 1 && <span className="px-1 text-[12px] font-semibold tabular-nums text-muted">{total}</span>}
+      </div>
+      {sheet && (
+        <Modal title="Reactions" onClose={() => setSheet(false)}>
+          <div className="space-y-3 p-4 sm:p-5">
+            {reactions.order.map((id) => (
+              <div key={id}>
+                <p className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-ink-soft">
+                  <span className="text-lg">{emojiOf(id)}</span>
+                  {(reactions.who[id] ?? []).length}
+                </p>
+                {(reactions.who[id] ?? []).map((u) => (
+                  <div key={u} className="flex items-center gap-2.5 py-1">
+                    <Avatar avatar={u === e.me ? e.profile?.avatar : e.profileOf(u)?.avatar} name={u === e.me ? (e.profile?.name ?? '') : e.nameOf(u)} seed={u} size={28} />
+                    <span className="flex-1 text-sm">{nameOf(u)}</span>
+                    {u === e.me && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onReact(id);
+                          setSheet(false);
+                        }}
+                        className="text-[12.5px] font-semibold text-danger"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

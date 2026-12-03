@@ -437,3 +437,7 @@ Messages normally go directly between devices. When someone isn't connected, the
 ## Compulsory refresh after a deploy
 
 Every build gets one ID (`vite.config.ts`): it's stamped into the service worker, built into the app (`__APP_BUILD__`) and written to `client/dist/build.json`, which the server reports in `/api/site` as `build`. Open apps check every 5 minutes, when the tab comes back into view, and when the connection comes back. If the server's build differs from the one running, a full-screen **"New version of Humble"** screen appears with only **Refresh now**: it can't be dismissed. Before reloading, the app saves anything pending (unsent messages, drafts) and asks the service worker to update. During a voice call it waits until the call ends. Not shown while developing (`npm run dev`). The admin console shows it too.
+
+## Reaction pill
+
+Reactions under a message show as one compact pill: each emoji once, with a count when more than one person used it, and the total when there's more than one kind (e.g. "😂 2 🤣  3"). Hover an emoji (or focus it with the keyboard) to see who reacted with it; click it to add or take back yours. On touch screens, tapping the pill opens a **Reactions** list grouped by emoji, with **Remove** next to your own.
