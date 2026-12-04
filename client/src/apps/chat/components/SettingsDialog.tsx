@@ -199,7 +199,7 @@ function AppearanceSettings() {
           checked={s.seasonal}
           onChange={(v) => void e.updateSettings({ seasonal: v })}
           label="Festive decorations"
-          hint="Christmas, New Year, Onam and Diwali touches on profile pictures and the top bar, only during the festival."
+          hint="Christmas, New Year, Onam and Diwali touches on the top bar, only during the festival."
         />
         <Toggle checked={s.enterToSend} onChange={(v) => void e.updateSettings({ enterToSend: v })} label="Press Enter to send" hint="Use Shift + Enter for a new line." />
       </div>

@@ -914,7 +914,7 @@ function ControlsSection({ notify }: { notify: Notify }) {
       <Card className="mt-4">
         <h2 className="text-[14px] font-semibold">Festive decorations</h2>
         <p className="mt-0.5 text-[13px] text-muted">
-          A festive ring on profile pictures and a line under the top bar. Automatic follows the calendar
+          A festive line and greeting in the top bar. Automatic follows the calendar
           {(() => {
             const now = seasonFor();
             return now ? ` (today: ${seasonInfo(now).greeting})` : ' (no festival today)';

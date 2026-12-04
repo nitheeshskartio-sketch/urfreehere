@@ -201,48 +201,25 @@ html[data-chat-density='compact'] .chat-list-row {
 
 /* ---- Festive decorations ------------------------------------------------------
    Switched on by <html data-season="…"> (site/season.ts). Kept calm on purpose:
-   a thin, still ring on pictures, a small ornament only on large pictures, and
-   a faint line under the top bar. Nothing moves, so chatting is never disturbed. */
+   only a faint line under the top bar (and a greeting). Profile pictures stay
+   plain; the only ring on a picture is the ☕ supporter's gold ring. */
 html[data-season='christmas'] {
-  --season-ring: repeating-conic-gradient(#c8323f 0 30deg, #f4f1ea 30deg 45deg, #2b7a4b 45deg 75deg, #f4f1ea 75deg 90deg);
-  --season-ornament: '🎄';
   --season-strip: radial-gradient(circle, #e05563 0 1.3px, transparent 1.8px) 0 50% / 36px 4px repeat-x,
     radial-gradient(circle, #43b77a 0 1.3px, transparent 1.8px) 12px 50% / 36px 4px repeat-x,
     radial-gradient(circle, #e8b84a 0 1.3px, transparent 1.8px) 24px 50% / 36px 4px repeat-x;
 }
 html[data-season='newyear'] {
-  --season-ring: conic-gradient(#d9b24a, #f3e6b8, #b8963a, #dfe3ee, #a7b0c8, #d9b24a);
-  --season-ornament: '✨';
   --season-strip: linear-gradient(90deg, transparent, #d9b24a 20%, #f3e6b8 50%, #d9b24a 80%, transparent) 0 100% / 100% 1px no-repeat;
 }
 html[data-season='onam'] {
-  --season-ring: repeating-conic-gradient(#f2b705 0 24deg, #e9781a 24deg 48deg, #f8f4e8 48deg 60deg, #b3262e 60deg 84deg, #4c8a2a 84deg 96deg);
-  --season-ornament: '🌼';
   --season-strip: radial-gradient(circle, #f2b705 0 1.4px, transparent 1.9px) 0 50% / 16px 4px repeat-x,
     radial-gradient(circle, #e9781a 0 1.4px, transparent 1.9px) 8px 50% / 16px 4px repeat-x;
 }
 html[data-season='diwali'] {
-  --season-ring: conic-gradient(#e88a1a, #f3cf6a, #b8436a, #e88a1a, #f3cf6a, #b8436a, #e88a1a);
-  --season-ornament: '🪔';
   --season-strip: radial-gradient(circle, #f0a830 0 1.4px, transparent 1.9px) 0 50% / 24px 4px repeat-x;
 }
 
-/* Profile pictures: a thin, still festive ring. */
-html[data-season] .season-av::before {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  padding: 1.5px;
-  border-radius: 9999px;
-  background: var(--season-ring);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0.85;
-  pointer-events: none;
-}
-/* ☕ Supporters: a soft gold ring, just outside the festive ring. */
+/* ☕ Supporters: a soft gold ring around their picture. */
 .supporter-ring {
   position: absolute;
   inset: -4px;
@@ -255,22 +232,6 @@ html[data-season] .season-av::before {
   mask-composite: exclude;
   filter: drop-shadow(0 0 3px rgb(232 184 74 / 0.45));
   pointer-events: none;
-}
-
-/* A small ornament only on large pictures (profile and group info), never in lists or messages. */
-html[data-season] .season-av.season-orn::after {
-  content: var(--season-ornament);
-  position: absolute;
-  left: calc(var(--av) * -0.04);
-  top: calc(var(--av) * -0.06);
-  font-size: calc(var(--av) * 0.2);
-  line-height: 1;
-  transform: rotate(-10deg);
-  pointer-events: none;
-  z-index: 1;
-}
-html[data-theme='dark'][data-season] .season-av::before {
-  opacity: 0.7;
 }
 
 /* A faint festive line along the bottom of the top bar. */
@@ -578,125 +539,3 @@ html[data-theme='dark'] .chat-bg-night {
   }
 }
 
-/* ---- Festive looks: six per festival, one per picture (Avatar.tsx picks at random).
-   Look 0 is the default above; 1–5 change the ring colours and the ornament. Still, no motion. */
-html[data-season='christmas'] .season-av[data-sv='1']::before {
-  background: repeating-conic-gradient(#1f8a4c 0 20deg, #d62839 20deg 40deg);
-}
-html[data-season='christmas'] .season-av.season-orn[data-sv='1']::after {
-  content: '🎅';
-}
-html[data-season='christmas'] .season-av[data-sv='2']::before {
-  background: conic-gradient(#e0f2ff, #9fd3ff, #ffffff, #b8e1ff, #e0f2ff);
-}
-html[data-season='christmas'] .season-av.season-orn[data-sv='2']::after {
-  content: '❄️';
-}
-html[data-season='christmas'] .season-av[data-sv='3']::before {
-  background: repeating-conic-gradient(#d4a017 0 15deg, #d62839 15deg 45deg);
-}
-html[data-season='christmas'] .season-av.season-orn[data-sv='3']::after {
-  content: '🎁';
-}
-html[data-season='christmas'] .season-av[data-sv='4']::before {
-  background: repeating-conic-gradient(#1f7a3a 0 50deg, #c1121f 50deg 60deg);
-}
-html[data-season='christmas'] .season-av.season-orn[data-sv='4']::after {
-  content: '🔔';
-}
-html[data-season='christmas'] .season-av[data-sv='5']::before {
-  background: conic-gradient(#ffd166, #fff4c2, #f5b700, #ffd166);
-}
-html[data-season='christmas'] .season-av.season-orn[data-sv='5']::after {
-  content: '⭐';
-}
-html[data-season='newyear'] .season-av[data-sv='1']::before {
-  background: conic-gradient(#dfe3ee, #ffffff, #a7b0c8, #dfe3ee);
-}
-html[data-season='newyear'] .season-av.season-orn[data-sv='1']::after {
-  content: '🎉';
-}
-html[data-season='newyear'] .season-av[data-sv='2']::before {
-  background: conic-gradient(#ff595e, #ffca3a, #8ac926, #1982c4, #6a4c93, #ff595e);
-}
-html[data-season='newyear'] .season-av.season-orn[data-sv='2']::after {
-  content: '🎊';
-}
-html[data-season='newyear'] .season-av[data-sv='3']::before {
-  background: conic-gradient(#1e3a8a, #f5c542, #1e3a8a, #f5c542, #1e3a8a);
-}
-html[data-season='newyear'] .season-av.season-orn[data-sv='3']::after {
-  content: '🥂';
-}
-html[data-season='newyear'] .season-av[data-sv='4']::before {
-  background: repeating-conic-gradient(#ff4d6d 0 30deg, #ffd166 30deg 60deg, #4cc9f0 60deg 90deg);
-}
-html[data-season='newyear'] .season-av.season-orn[data-sv='4']::after {
-  content: '🎆';
-}
-html[data-season='newyear'] .season-av[data-sv='5']::before {
-  background: conic-gradient(#f5c542, #c9a227, #fff4c2, #f5c542);
-}
-html[data-season='newyear'] .season-av.season-orn[data-sv='5']::after {
-  content: '🍾';
-}
-html[data-season='onam'] .season-av[data-sv='1']::before {
-  background: conic-gradient(#ff7b00, #ffc300, #ff7b00, #ffc300, #ff7b00);
-}
-html[data-season='onam'] .season-av.season-orn[data-sv='1']::after {
-  content: '🪷';
-}
-html[data-season='onam'] .season-av[data-sv='2']::before {
-  background: repeating-conic-gradient(#f8f1dc 0 40deg, #d4a017 40deg 50deg);
-}
-html[data-season='onam'] .season-av.season-orn[data-sv='2']::after {
-  content: '🛶';
-}
-html[data-season='onam'] .season-av[data-sv='3']::before {
-  background: repeating-conic-gradient(#4c9a2a 0 30deg, #ffc300 30deg 45deg);
-}
-html[data-season='onam'] .season-av.season-orn[data-sv='3']::after {
-  content: '🌴';
-}
-html[data-season='onam'] .season-av[data-sv='4']::before {
-  background: repeating-conic-gradient(#c1121f 0 20deg, #ff7b00 20deg 40deg, #ffc300 40deg 60deg);
-}
-html[data-season='onam'] .season-av.season-orn[data-sv='4']::after {
-  content: '🌺';
-}
-html[data-season='onam'] .season-av[data-sv='5']::before {
-  background: conic-gradient(#ffd60a, #ffc300, #ffe57f, #ffd60a);
-}
-html[data-season='onam'] .season-av.season-orn[data-sv='5']::after {
-  content: '🌻';
-}
-html[data-season='diwali'] .season-av[data-sv='1']::before {
-  background: repeating-conic-gradient(#e63946 0 20deg, #ffb703 20deg 40deg, #8338ec 40deg 60deg, #06d6a0 60deg 80deg);
-}
-html[data-season='diwali'] .season-av.season-orn[data-sv='1']::after {
-  content: '🎇';
-}
-html[data-season='diwali'] .season-av[data-sv='2']::before {
-  background: conic-gradient(#ffd166, #fff4c2, #f5b700, #ffd166);
-}
-html[data-season='diwali'] .season-av.season-orn[data-sv='2']::after {
-  content: '✨';
-}
-html[data-season='diwali'] .season-av[data-sv='3']::before {
-  background: repeating-conic-gradient(#ff8c00 0 25deg, #ffb703 25deg 50deg);
-}
-html[data-season='diwali'] .season-av.season-orn[data-sv='3']::after {
-  content: '🏵️';
-}
-html[data-season='diwali'] .season-av[data-sv='4']::before {
-  background: conic-gradient(#7b2cbf, #ffd166, #7b2cbf, #ffd166, #7b2cbf);
-}
-html[data-season='diwali'] .season-av.season-orn[data-sv='4']::after {
-  content: '🪔';
-}
-html[data-season='diwali'] .season-av[data-sv='5']::before {
-  background: conic-gradient(#ff006e, #ffbe0b, #fb5607, #8338ec, #ff006e);
-}
-html[data-season='diwali'] .season-av.season-orn[data-sv='5']::after {
-  content: '🎆';
-}

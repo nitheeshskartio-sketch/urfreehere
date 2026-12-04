@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Festive decorations: a ring and a small ornament on profile pictures, a thin
- * strip under the top bar and a greeting. Purely visual (see `[data-season]`
+ * Festive decorations: a thin strip under the top bar and a greeting (profile
+ * pictures stay plain). Purely visual (see `[data-season]`
  * in index.css); nothing about how the app works changes.
  *
  * The admin console can pick a festival or switch them off; by default

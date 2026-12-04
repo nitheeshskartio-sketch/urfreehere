@@ -285,11 +285,11 @@ The automated end-to-end run used headless Chrome with separate browser profiles
 
 ## Festive decorations
 
-During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), profile pictures get a thin festive ring (and large ones a small ornament), and the top bar gets a faint festive line and a greeting. Nothing else changes.
+During Christmas (1–26 Dec), New Year (27 Dec – 6 Jan), Onam (Atham to the day after Thiruvonam) and Diwali (Dhanteras to Bhai Dooj), the top bar gets a faint festive line and a greeting. Profile pictures stay plain (the only ring on a picture is the ☕ supporter's gold ring). Nothing else changes.
 
 - The admin console (Controls → Festive decorations) can pick a festival, follow the calendar (Automatic, the default) or switch them off for everyone.
 - Each person can turn them off in Settings → Appearance → Festive decorations.
-- Every profile picture gets one of six looks per festival (ring colours and ornament), picked at random when the app loads and not saved. The style is deliberately calm: a thin, still ring; a small ornament only on large pictures (profile and group info, not in lists or messages); a faint line under the top bar and a plain greeting. Nothing moves.
+- The style is deliberately calm: a faint line under the top bar and a plain greeting. Nothing moves.
 - Onam and Diwali move each year: their dates are in `client/src/site/season.ts` (2025–2030). Check them each year, or set the festival from the admin console.
 
 ## Chat tools
@@ -463,4 +463,4 @@ Reactions under a message show as one compact pill: each emoji once, with a coun
 - **Connection check:** Settings → Connection tests the server, the live connection, direct connections (STUN), the call relay (TURN), notifications and the mailbox, and explains each result.
 - **What's new:** after updating, a card lists the changes once (notes in `client/src/site/whatsNew.ts`, one entry per release).
 - **Official Humble chat:** Admin → Humble chat posts to a read-only chat in everyone's list (`/api/news`, up to 50 posts, saved in site settings). Members react with their quick reactions (`news:react`); open apps refresh when anything changes (`news:changed`).
-- **Supporter badge:** Admin → Profiles → ⋮ → Give supporter badge ☕. It comes from the account directory only, so nobody can give it to themselves; it shows next to the name in the chat list, chat header, contact info, group member lists and group messages, and their picture gets a soft gold ring (outside any festive ring) everywhere. Giving or removing it reaches open apps right away (the person and everyone watching them). The supporter sees a one-time thank-you card and a note on their own profile.
+- **Supporter badge:** Admin → Profiles → ⋮ → Give supporter badge ☕. It comes from the account directory only, so nobody can give it to themselves; it shows next to the name in the chat list, chat header, contact info, group member lists and group messages, and their picture gets a soft gold ring everywhere. Giving or removing it reaches open apps right away (the person and everyone watching them). The supporter sees a one-time thank-you card and a note on their own profile.

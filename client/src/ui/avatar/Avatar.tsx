@@ -2,18 +2,6 @@ import { Users } from 'lucide-react';
 import { AvatarArt, initials, initialsColor } from './avatars';
 import type { AvatarRef } from './avatars';
 
-/**
- * Festive decorations differ from picture to picture: each person gets one of
- * six looks (ring colours and ornament; see .season-av[data-sv] in index.css),
- * picked at random once per page load. Not saved: a reload picks again.
- */
-const looks = new Map<string, { look: number }>();
-function festiveLook(key: string) {
-  let l = looks.get(key);
-  if (!l) looks.set(key, (l = { look: Math.floor(Math.random() * 6) }));
-  return l;
-}
-
 /** ☕ supporters (user IDs): their pictures get a soft gold ring. Kept up to date by the chat engine. */
 export const goldSeeds = new Set<string>();
 
@@ -70,9 +58,8 @@ export function Avatar({
   }
   return (
     <span
-      className={`relative inline-block shrink-0 ${size >= 28 ? 'season-av' : ''} ${size >= 48 ? 'season-orn' : ''} ${className}`}
-      style={{ ...style, ['--av' as string]: `${size}px` }}
-      data-sv={size >= 28 ? festiveLook(seed ?? name).look : undefined}
+      className={`relative inline-block shrink-0 ${className}`}
+      style={style}
     >
       {!group && seed && size >= 18 && goldSeeds.has(seed) && <span className="supporter-ring" aria-hidden />}
       <span className="block size-full overflow-hidden rounded-full bg-surface">{inner}</span>
