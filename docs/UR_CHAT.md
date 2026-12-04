@@ -388,7 +388,9 @@ Settings → Profile → **Birthday** (day and month only). It travels with the 
 
 ## My stickers
 
-Stickers tab → **My stickers** → **+**: pick a photo, drag and zoom to frame it, choose Rounded or Round, then Save (or Save and send). Up to 30 are kept on this device. They're sent as a 256 × 256 image marked `sticker: true` and shown without a bubble.
+Stickers tab → **My stickers** → **+**: pick a photo, drag and zoom to frame it, choose Rounded or Round, then Save (or Save and send). **Add many** turns up to 50 photos at once into stickers (centred, square, rounded). Up to 150 are kept on this device.
+
+The top of the Stickers tab has three shelves: **⭐ Favourites** (tap ⭐ on any sticker: your own, saved ones or GIPHY stickers; up to 60), **Recent** (the last 16 stickers you sent; Clear empties it) and **Mine**. It opens on Favourites when you have some. All of this stays on this device. They're sent as a 256 × 256 image marked `sticker: true` and shown without a bubble.
 
 ## Link previews (opt-in)
 

@@ -4,6 +4,10 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '3.1': [
+    '🖼️ Stickers: add many photos at once with "Add many"',
+    '⭐ Favourite stickers and a Recent shelf at the top of the Stickers tab',
+  ],
   '3.0': [
     '☕ Supporters now shine: ☕ next to their name everywhere and a soft gold ring around their picture',
   ],

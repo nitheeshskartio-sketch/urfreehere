@@ -1,8 +1,10 @@
-import { CircleAlert, LoaderCircle, RotateCcw, Search, X } from 'lucide-react';
+import { CircleAlert, LoaderCircle, RotateCcw, Search, Star, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EMOJI, recentEmoji, rememberEmoji, searchEmoji } from '../lib/emoji';
 import { GifLoadError, gifErrorText, loadGifs, type GifItem } from '../lib/giphy';
 import { MyStickersRow } from './MyStickers';
+import { useEngine } from '../hooks';
+import { gifStickerKey } from '../lib/engine';
 
 type Tab = 'emoji' | 'gifs' | 'stickers';
 
@@ -127,6 +129,25 @@ export function EmojiGrid({ onPick }: { onPick: (e: string) => void }) {
   );
 }
 
+/** ⭐ on a GIPHY sticker: keep it in Favourites. */
+function FavStar({ gif }: { gif: GifItem }) {
+  const e = useEngine();
+  const key = gifStickerKey({ id: gif.id, url: gif.full.url, width: gif.full.width, height: gif.full.height });
+  const fav = e.isStickerFav(key);
+  return (
+    <button
+      type="button"
+      onClick={() => void e.toggleStickerFav(key)}
+      className={`absolute left-1 top-1 size-6 place-items-center rounded-full shadow ${fav ? 'grid bg-panel text-warning' : 'hidden bg-ink/70 text-white group-hover/gs:grid [@media(hover:none)]:grid'}`}
+      aria-label={fav ? 'Remove from favourites' : 'Add to favourites'}
+      aria-pressed={fav}
+      title={fav ? 'Remove from favourites' : 'Add to favourites'}
+    >
+      <Star className="size-3.5" fill={fav ? 'currentColor' : 'none'} />
+    </button>
+  );
+}
+
 function GifGrid({ kind, onPick }: { kind: 'gifs' | 'stickers'; onPick: (g: GifItem) => void }) {
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -202,17 +223,19 @@ function GifGrid({ kind, onPick }: { kind: 'gifs' | 'stickers'; onPick: (g: GifI
             {cols.map((col, i) => (
               <div key={i} className="flex min-w-0 flex-1 flex-col gap-2">
                 {col.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => onPick(g)}
-                    className={`overflow-hidden rounded-md ring-accent transition hover:ring-2 focus-visible:ring-2 ${kind === 'stickers' ? 'bg-subtle/60' : 'bg-subtle'}`}
-                    style={{ aspectRatio: `${g.preview.width} / ${g.preview.height}` }}
-                    aria-label={`Send ${g.title || (kind === 'gifs' ? 'GIF' : 'sticker')}`}
-                    title={g.title}
-                  >
-                    <img src={g.preview.url} alt="" loading="lazy" referrerPolicy="no-referrer" className={`size-full ${kind === 'stickers' ? 'object-contain' : 'object-cover'}`} />
-                  </button>
+                  <span key={g.id} className="group/gs relative">
+                    <button
+                      type="button"
+                      onClick={() => onPick(g)}
+                      className={`block w-full overflow-hidden rounded-md ring-accent transition hover:ring-2 focus-visible:ring-2 ${kind === 'stickers' ? 'bg-subtle/60' : 'bg-subtle'}`}
+                      style={{ aspectRatio: `${g.preview.width} / ${g.preview.height}` }}
+                      aria-label={`Send ${g.title || (kind === 'gifs' ? 'GIF' : 'sticker')}`}
+                      title={g.title}
+                    >
+                      <img src={g.preview.url} alt="" loading="lazy" referrerPolicy="no-referrer" className={`size-full ${kind === 'stickers' ? 'object-contain' : 'object-cover'}`} />
+                    </button>
+                    {kind === 'stickers' && <FavStar gif={g} />}
+                  </span>
                 ))}
               </div>
             ))}

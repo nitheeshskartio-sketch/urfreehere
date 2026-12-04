@@ -1,4 +1,4 @@
-import { ImagePlus, Plus, X } from 'lucide-react';
+import { ImagePlus, Images, LoaderCircle, Plus, Star, X } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '../../../ui/Button';
 import { Modal } from '../../../ui/Modal';
@@ -17,38 +17,179 @@ function stickerSrc(s: string): string {
   }
 }
 
-/** "My stickers" in the Stickers tab: make one from a photo, send, or remove. */
+type Shelf = 'favs' | 'recent' | 'mine';
+
+/** Most photos picked at once with "Add many". */
+const BULK_MAX = 50;
+
+/** Frames a photo as a sticker without the editor: centred, cropped to a square, rounded corners. */
+async function autoSticker(file: File): Promise<string | null> {
+  if (!file.type.startsWith('image/')) return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const c = document.createElement('canvas');
+    c.width = c.height = OUT;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const k = Math.max(OUT / img.naturalWidth, OUT / img.naturalHeight);
+    const w = img.naturalWidth * k;
+    const h = img.naturalHeight * k;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, OUT, OUT, 40);
+    ctx.clip();
+    ctx.drawImage(img, (OUT - w) / 2, (OUT - h) / 2, w, h);
+    const webp = c.toDataURL('image/webp', 0.85);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** A small round button on a sticker (favourite, remove). Shown on hover; always on touch screens. */
+const chip = 'absolute size-5 place-items-center rounded-full shadow';
+
+/** One sticker: tap to send; ⭐ to favourite; × to remove (My stickers only). */
+function StickerTile({ s, onSend, removable }: { s: string; onSend: (s: string) => void; removable?: boolean }) {
+  const e = useEngine();
+  const fav = e.isStickerFav(s);
+  return (
+    <span className="group/st relative shrink-0">
+      <button type="button" onClick={() => onSend(s)} className="block size-14 rounded-lg hover:bg-subtle" aria-label="Send this sticker">
+        <img src={stickerSrc(s)} alt="" className="size-full object-contain p-0.5" draggable={false} referrerPolicy="no-referrer" />
+      </button>
+      <button
+        type="button"
+        onClick={() => void e.toggleStickerFav(s)}
+        className={`${chip} -left-1 -top-1 ${fav ? 'grid bg-panel text-warning' : 'hidden bg-ink/70 text-white group-hover/st:grid [@media(hover:none)]:grid'}`}
+        aria-label={fav ? 'Remove from favourites' : 'Add to favourites'}
+        aria-pressed={fav}
+        title={fav ? 'Remove from favourites' : 'Add to favourites'}
+      >
+        <Star className="size-3" fill={fav ? 'currentColor' : 'none'} />
+      </button>
+      {removable && (
+        <button
+          type="button"
+          onClick={() => void e.removeMySticker(s)}
+          className={`${chip} -right-1 -top-1 hidden bg-ink/70 text-white group-hover/st:grid [@media(hover:none)]:grid`}
+          aria-label="Remove this sticker"
+          title="Remove"
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** The top of the Stickers tab: ⭐ Favourites, Recent and My stickers (make one, or add many photos at once). */
 export function MyStickersRow({ onSend }: { onSend: (dataUrl: string) => void }) {
   const e = useEngine();
   const [making, setMaking] = useState(false);
+  const [adding, setAdding] = useState<{ done: number; total: number } | null>(null);
+  const bulk = useRef<HTMLInputElement>(null);
+  const [shelf, setShelf] = useState<Shelf>(() => (e.stickerFavs.length ? 'favs' : e.stickerRecent.length ? 'recent' : 'mine'));
+
+  const addMany = async (list: FileList | null) => {
+    const files = [...(list ?? [])].filter((f) => f.type.startsWith('image/'));
+    if (bulk.current) bulk.current.value = '';
+    if (!files.length) return;
+    if (files.length > BULK_MAX) e.toast(`Adding the first ${BULK_MAX} photos.`);
+    const pick = files.slice(0, BULK_MAX);
+    setAdding({ done: 0, total: pick.length });
+    const urls: string[] = [];
+    for (const f of pick) {
+      const u = await autoSticker(f);
+      if (u) urls.push(u);
+      setAdding((a) => (a ? { ...a, done: a.done + 1 } : a));
+    }
+    const added = await e.saveMyStickers(urls.reverse());
+    setAdding(null);
+    setShelf('mine');
+    e.toast(added ? `Added ${added} sticker${added === 1 ? '' : 's'}` : 'Those stickers are already in My stickers.', added ? 'success' : undefined);
+  };
+
+  const lists: Record<Shelf, string[]> = { favs: e.stickerFavs, recent: e.stickerRecent, mine: e.myStickers };
+  const shown = lists[shelf];
+  const tabs: [Shelf, string][] = [
+    ['favs', `⭐ Favourites${e.stickerFavs.length ? ` ${e.stickerFavs.length}` : ''}`],
+    ['recent', 'Recent'],
+    ['mine', `Mine${e.myStickers.length ? ` ${e.myStickers.length}` : ''}`],
+  ];
+  const empty: Record<Shelf, string> = {
+    favs: 'Tap ⭐ on any sticker to keep it here.',
+    recent: 'Stickers you send show up here.',
+    mine: 'Make a sticker from a photo, or add many at once.',
+  };
+
   return (
     <div className="shrink-0 border-b border-line px-2.5 py-2">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">My stickers</p>
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-        <button
-          type="button"
-          onClick={() => setMaking(true)}
-          className="grid size-14 shrink-0 place-items-center rounded-lg border border-dashed border-line-strong text-muted hover:border-accent hover:text-accent"
-          aria-label="Create a sticker from a photo"
-          title="Create from a photo"
-        >
-          <Plus className="size-5" />
-        </button>
-        {e.myStickers.map((s) => (
-          <span key={s.slice(-40)} className="group/st relative shrink-0">
-            <button type="button" onClick={() => onSend(s)} className="block size-14 rounded-lg hover:bg-subtle" aria-label="Send this sticker">
-              <img src={stickerSrc(s)} alt="" className="size-full object-contain p-0.5" draggable={false} referrerPolicy="no-referrer" />
+      <div className="mb-1.5 flex items-center gap-1">
+        {tabs.map(([t, label]) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setShelf(t)}
+            aria-pressed={shelf === t}
+            className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${shelf === t ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-subtle hover:text-ink'}`}
+          >
+            {label}
+          </button>
+        ))}
+        {shelf === 'recent' && e.stickerRecent.length > 0 && (
+          <button type="button" onClick={() => e.clearRecentStickers()} className="ml-auto text-[11px] font-medium text-muted hover:text-ink">
+            Clear
+          </button>
+        )}
+      </div>
+      <div className="flex max-h-[132px] flex-wrap gap-1.5 overflow-y-auto p-1">
+        {shelf === 'mine' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMaking(true)}
+              className="grid size-14 shrink-0 place-items-center rounded-lg border border-dashed border-line-strong text-muted hover:border-accent hover:text-accent"
+              aria-label="Create a sticker from a photo"
+              title="Create from a photo"
+            >
+              <Plus className="size-5" />
             </button>
             <button
               type="button"
-              onClick={() => void e.removeMySticker(s)}
-              className="absolute -right-1 -top-1 hidden size-5 place-items-center rounded-full bg-ink/70 text-white group-hover/st:grid"
-              aria-label="Remove this sticker"
+              onClick={() => bulk.current?.click()}
+              disabled={!!adding}
+              className="flex size-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-line-strong text-[10px] font-medium text-muted hover:border-accent hover:text-accent disabled:opacity-60"
+              aria-label="Add many stickers from photos"
+              title="Add many photos at once"
             >
-              <X className="size-3" />
+              {adding ? (
+                <>
+                  <LoaderCircle className="size-4 animate-spin" />
+                  {adding.done}/{adding.total}
+                </>
+              ) : (
+                <>
+                  <Images className="size-4" />
+                  Add many
+                </>
+              )}
             </button>
-          </span>
+            <input ref={bulk} type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" tabIndex={-1} onChange={(ev) => void addMany(ev.target.files)} />
+          </>
+        )}
+        {shown.map((s) => (
+          <StickerTile key={s.slice(-48)} s={s} onSend={onSend} removable={shelf === 'mine'} />
         ))}
+        {!shown.length && shelf !== 'mine' && <p className="px-1 py-3 text-[12px] text-muted">{empty[shelf]}</p>}
+        {!shown.length && shelf === 'mine' && <p className="self-center px-1 text-[12px] text-muted">{empty.mine}</p>}
       </div>
       {making && (
         <StickerMaker

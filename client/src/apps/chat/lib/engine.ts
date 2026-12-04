@@ -463,6 +463,16 @@ interface FileRequest {
  *  - Nothing goes through the server, so a message to someone offline waits
  *    (marked "waiting") until you're both online.
  */
+/** How many of my own stickers, favourites and recent stickers are kept (on this device). */
+const MAX_MY_STICKERS = 150;
+const MAX_STICKER_FAVS = 60;
+const MAX_STICKER_RECENT = 16;
+
+/** The key a GIPHY sticker is saved under in My stickers, favourites and recent ("gif:{…}"). */
+export function gifStickerKey(g: { id: string; url: string; width: number; height: number }): string {
+  return `gif:${JSON.stringify({ id: g.id, url: g.url, width: Math.round(g.width), height: Math.round(g.height) })}`;
+}
+
 export class ChatEngine {
   status: EngineStatus = 'loading';
   /** Random ID of this browser profile, so the server can tell devices apart (tabs share it). */
@@ -579,6 +589,10 @@ export class ChatEngine {
   pendingJump: { conv: ConvId; id: string } | null = null;
   /** Stickers I made from my photos (data URLs, this device only, newest first). */
   myStickers: string[] = [];
+  /** ⭐ favourite stickers (my own, saved ones and GIPHY stickers), newest first. */
+  stickerFavs: string[] = [];
+  /** Stickers I sent lately, newest first. */
+  stickerRecent: string[] = [];
   /** "Send later" messages waiting on this device (sent when due while the app is open). */
   scheduled: ScheduledMessage[] = [];
   /** How long after sending I can still delete for everyone (site setting, default 1 hour). */
@@ -766,6 +780,8 @@ export class ChatEngine {
       this.newsSeenAt = (await db.get<number>('kv', 'newsSeenAt')) ?? 0;
       this.scheduled = (await db.get<ScheduledMessage[]>('kv', 'scheduled')) ?? [];
       this.myStickers = (await db.get<string[]>('kv', 'myStickers')) ?? [];
+      this.stickerFavs = (await db.get<string[]>('kv', 'stickerFavs')) ?? [];
+      this.stickerRecent = (await db.get<string[]>('kv', 'stickerRecent')) ?? [];
       this.starred = (await db.get<StarredItem[]>('kv', 'starred')) ?? [];
       for (const [k, v] of Object.entries((await db.get<Record<string, string>>('kv', 'drafts')) ?? {})) if (v) this.drafts.set(k, v);
       for (const c of await db.getAll<Contact>('contacts')) this.contacts.set(c.userId, c);
@@ -2296,7 +2312,10 @@ export class ChatEngine {
     if (err) return this.toast(err, 'error');
     const body: Record<string, unknown> = { id: gif.id, url: gif.url, width: Math.round(gif.width), height: Math.round(gif.height) };
     if (gif.title) body.title = gif.title.slice(0, 120);
-    if (sticker) body.sticker = true;
+    if (sticker) {
+      body.sticker = true;
+      this.noteStickerUsed(gifStickerKey(gif));
+    }
     withMode(body, mode);
     await this.publish(await this.makeEvent(conv, 'gif', body, replyTo));
     this.acceptIfRequest(conv);
@@ -2646,9 +2665,44 @@ export class ChatEngine {
   // ---------------------------------------------------------- my stickers
 
   async saveMySticker(dataUrl: string) {
-    if (!dataUrl.startsWith('data:image/') && !dataUrl.startsWith('gif:')) return;
-    this.myStickers = [dataUrl, ...this.myStickers.filter((s) => s !== dataUrl)].slice(0, 30);
+    await this.saveMyStickers([dataUrl]);
+  }
+
+  /** Adds several stickers at once (bulk add). Returns how many were added. */
+  async saveMyStickers(urls: string[]): Promise<number> {
+    const ok = urls.filter((u) => u.startsWith('data:image/') || u.startsWith('gif:'));
+    if (!ok.length) return 0;
+    const had = new Set(this.myStickers);
+    const fresh = new Set(ok.filter((u) => !had.has(u))).size;
+    this.myStickers = [...new Set([...ok, ...this.myStickers])].slice(0, MAX_MY_STICKERS);
     await db.put('kv', this.myStickers, 'myStickers');
+    this.notify();
+    return fresh;
+  }
+
+  isStickerFav(key: string) {
+    return this.stickerFavs.includes(key);
+  }
+
+  /** ⭐ Adds a sticker to favourites, or takes it off. */
+  async toggleStickerFav(key: string) {
+    if (!key.startsWith('data:image/') && !key.startsWith('gif:')) return;
+    const on = !this.stickerFavs.includes(key);
+    this.stickerFavs = on ? [key, ...this.stickerFavs].slice(0, MAX_STICKER_FAVS) : this.stickerFavs.filter((s) => s !== key);
+    await db.put('kv', this.stickerFavs, 'stickerFavs');
+    this.toast(on ? 'Added to favourite stickers' : 'Removed from favourites', 'success');
+    this.notify();
+  }
+
+  /** Remembers a sticker I just sent (for "Recent"). */
+  private noteStickerUsed(key: string) {
+    this.stickerRecent = [key, ...this.stickerRecent.filter((s) => s !== key)].slice(0, MAX_STICKER_RECENT);
+    void db.put('kv', this.stickerRecent, 'stickerRecent');
+  }
+
+  clearRecentStickers() {
+    this.stickerRecent = [];
+    void db.put('kv', this.stickerRecent, 'stickerRecent');
     this.notify();
   }
 
@@ -2663,7 +2717,7 @@ export class ChatEngine {
     const b = e.body as Record<string, unknown>;
     if (b.sticker !== true) return;
     if (e.kind === 'gif') {
-      await this.saveMySticker(`gif:${JSON.stringify({ id: b.id, url: b.url, width: b.width, height: b.height })}`);
+      await this.saveMySticker(gifStickerKey({ id: String(b.id), url: String(b.url), width: Number(b.width), height: Number(b.height) }));
       return this.toast('Saved to My stickers', 'success');
     }
     const rec = await db.get<{ fileId: string; blob: Blob }>('files', String(b.fileId));
@@ -2682,6 +2736,7 @@ export class ChatEngine {
   async sendMySticker(conv: ConvId, dataUrl: string, replyTo: string | null = null) {
     const err = this.canPost(conv) ?? this.promiseLockText(conv);
     if (err) return this.toast(err, 'error');
+    this.noteStickerUsed(dataUrl);
     if (dataUrl.startsWith('gif:')) {
       try {
         const g = JSON.parse(dataUrl.slice(4)) as { id: string; url: string; width: number; height: number };
