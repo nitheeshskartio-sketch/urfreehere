@@ -392,9 +392,15 @@ Stickers tab → **My stickers** → **+**: pick a photo, drag and zoom to frame
 
 The top of the Stickers tab has three shelves: **⭐ Favourites** (tap ⭐ on any sticker: your own, saved ones or GIPHY stickers; up to 60), **Recent** (the last 16 stickers you sent; Clear empties it) and **Mine**. It opens on Favourites when you have some. All of this stays on this device. They're sent as a 256 × 256 image marked `sticker: true` and shown without a bubble.
 
-## Link previews (opt-in)
+## Link previews
 
-Settings → Privacy & data → **Link previews** (off by default). When it's on and you type a link, the Humble server reads that page's title, description, site name and picture (`link:preview`), your app shrinks the picture to 300 px, and the preview goes with your message; you can remove it before sending. The people you send it to don't fetch anything. The server only fetches public http(s) pages on ports 80/443: private, loopback, link-local and cloud-metadata addresses are refused when connecting (so a domain can't point back inside), at most 3 redirects, 5 s and 512 KB per page and 400 KB per picture; results are cached for 30 minutes and each person can ask for 30 previews per minute.
+Settings → Privacy & data → **Link previews** (on by default; anyone who turned it off keeps it off). When it's on:
+
+- Typing a link: the Humble server reads that page's title, description, site name and picture (`link:preview`), your app shrinks the picture to 300 px, and the preview goes with your message; you can remove it before sending.
+- Links in messages that came without a preview (older messages, or from people with previews off) get one too: your app asks the server for it (two at a time, once per session per link) and shows the card under the message.
+- **Links** in contact / group info (next to Photos and Documents) lists every link shared in the chat, newest first, with its picture and title, who shared it and when. Secret and view-once messages are left out.
+
+With it off, nothing is fetched and the server never sees your links. The server only fetches public http(s) pages on ports 80/443: private, loopback, link-local and cloud-metadata addresses are refused when connecting (so a domain can't point back inside), at most 3 redirects, 5 s and 512 KB per page and 400 KB per picture; results are cached for 30 minutes and each person can ask for 60 new previews per 10 minutes (cached ones don't count).
 
 ## Starred messages
 

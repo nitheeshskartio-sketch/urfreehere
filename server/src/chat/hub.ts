@@ -164,7 +164,7 @@ export function attachChat(io: Server, app: Express, opts: ChatHubOptions) {
   const connectLimiter = new WindowLimiter(120 * scale, windowMs);
   const lookupLimiter = new WindowLimiter(120 * scale, windowMs);
   // Link previews: per person, and a short cache so the same link isn't fetched again and again.
-  const previewLimiter = new WindowLimiter(30 * scale, windowMs);
+  const previewLimiter = new WindowLimiter(60 * scale, windowMs); // previews also load for links in older messages
   const previewCache = new Map<string, { at: number; preview: LinkPreview | null }>();
   const joinLimiter = new WindowLimiter(20 * scale, windowMs);
   const inviteLimiter = new WindowLimiter(30 * scale, windowMs);

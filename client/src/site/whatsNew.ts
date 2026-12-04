@@ -4,6 +4,10 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '3.3': [
+    '🔗 Links: every link shared in a chat, next to Photos and Documents in the info panel',
+    '🖼️ Link previews for every link in your chats (Settings → Privacy to turn off)',
+  ],
   '3.1': [
     '🖼️ Stickers: add many photos at once with "Add many"',
     '⭐ Favourite stickers and a Recent shelf at the top of the Stickers tab',

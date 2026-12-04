@@ -515,6 +515,7 @@ export class ChatEngine {
     density: 'comfortable',
     clock: 'auto',
     idleLock: true,
+    linkPreviews: true,
     seasonal: true,
   };
 
@@ -1683,6 +1684,44 @@ export class ChatEngine {
     e.body = {};
     e.replyTo = null;
     this.queueWrite('events', e.id, e);
+  }
+
+  /** Previews for links in messages that came without one (fetched once per session, a couple at a time). */
+  private previews = new Map<string, LinkPreview | null>();
+  private previewQueue: string[] = [];
+  private previewLoading = new Set<string>();
+
+  /**
+   * Preview for a link shown in a chat or in Links: the cached one, or null if
+   * there's none. undefined while it's loading. Only with link previews on.
+   */
+  previewFor(url: string): LinkPreview | null | undefined {
+    if (!this.settings.linkPreviews) return null;
+    if (this.previews.has(url)) return this.previews.get(url)!;
+    if (this.net === 'online' && !this.previewLoading.has(url) && !this.previewQueue.includes(url)) {
+      this.previewQueue.push(url);
+      queueMicrotask(() => this.pumpPreviews());
+    }
+    return undefined;
+  }
+
+  private pumpPreviews() {
+    while (this.previewLoading.size < 2 && this.previewQueue.length) {
+      const url = this.previewQueue.shift()!;
+      if (this.previews.has(url)) continue;
+      this.previewLoading.add(url);
+      void this.linkPreview(url)
+        .catch(() => null)
+        .then((p) => {
+          this.previews.set(url, p);
+          if (this.previews.size > 500) this.previews.delete(this.previews.keys().next().value!);
+        })
+        .finally(() => {
+          this.previewLoading.delete(url);
+          this.notify();
+          this.pumpPreviews();
+        });
+    }
   }
 
   /** Link preview for a URL I'm typing (only when I turned previews on). The picture is made small here. */

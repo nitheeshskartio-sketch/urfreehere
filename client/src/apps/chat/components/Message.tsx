@@ -4,7 +4,7 @@ import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
 import { PollCard } from './Poll';
 import { VoiceNote } from './Voice';
-import { LinkCard } from './LinkCard';
+import { AutoLinkCard, LinkCard } from './LinkCard';
 import { ReactionPicker } from './ReactionPicker';
 import { VoiceCard } from './VoiceCall';
 import { useEngine, useFileUrl } from '../hooks';
@@ -319,7 +319,7 @@ export function Message({
                 ) : (
                   <>
                     <LongText text={text} tags={mentionTags} term={term} />
-                    {body.preview && !secret ? <LinkCard p={body.preview as LinkPreview} /> : null}
+                    {secret ? null : body.preview ? <LinkCard p={body.preview as LinkPreview} /> : <AutoLinkCard text={text} />}
                   </>
                 ))}
               {edited && !editing && !revoked && (

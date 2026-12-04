@@ -531,7 +531,7 @@ export function SettingsDialog({ onClose, onSignOut }: { onClose: () => void; on
             checked={!!e.settings.linkPreviews}
             onChange={(v) => void e.updateSettings({ linkPreviews: v })}
             label="Link previews"
-            hint="When you type a link, the Humble server reads that page's title and picture and attaches a preview to your message. The server sees the links you preview; the people you send them to don't fetch anything."
+            hint="Shows a preview (title and picture) for links in your chats and in Links, and attaches one to links you send. The Humble server reads those pages for you, so it sees the links. Turn this off to stop."
           />
           <Toggle
             checked={e.settings.idleLock}

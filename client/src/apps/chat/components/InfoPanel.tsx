@@ -2,13 +2,15 @@ import { Ban, BellOff, Camera, Copy, ShieldAlert, Tag, Crown, EllipsisVertical, 
 import { useEffect, useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
+import { LinkRow } from './LinkCard';
+import { linksIn } from '../lib/links';
 import { useEngine, useFileUrl } from '../hooks';
 import { MoodSection } from './Mood';
 import { ProfileMeter } from './Meter';
 import { formatUserId } from '../lib/encoding';
 import { MAX_GROUP_MEMBERS } from '../lib/groups';
 import { sanitizeName } from '../lib/media';
-import type { Conversation, FileBody, StoredEvent } from '../lib/types';
+import type { Conversation, FileBody, LinkPreview, StoredEvent } from '../lib/types';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { AvatarPicker } from '../../../ui/avatar/AvatarPicker';
 import { Menu } from '../../../ui/Menu';
@@ -512,26 +514,52 @@ function AddMembers({ groupId, onClose }: { groupId: string; onClose: () => void
 }
 
 function SharedMedia({ events }: { events: StoredEvent[] }) {
-  const [tab, setTab] = useState<'media' | 'docs'>('media');
+  const e = useEngine();
+  const [tab, setTab] = useState<'media' | 'docs' | 'links'>('media');
   // Secret and view-once items never appear here.
-  const visible = events.filter((x) => !x.local.revoked && !x.body.viewOnce && !x.body.secret);
+  const visible = events.filter((x) => !x.local.revoked && !x.local.deleted && !x.local.expired && !x.body.viewOnce && !x.body.secret);
   const media = visible.filter((x) => x.kind === 'image');
   const docs = visible.filter((x) => x.kind === 'file');
+  // Every link shared in the chat, newest first (each link once).
+  const links: { url: string; preview?: LinkPreview; meta: string }[] = [];
+  const seen = new Set<string>();
+  for (let i = visible.length - 1; i >= 0 && links.length < 100; i--) {
+    const x = visible[i];
+    if (x.kind !== 'text') continue;
+    const attached = x.body.preview as LinkPreview | undefined;
+    for (const url of linksIn(String(x.body.text ?? ''))) {
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const when = new Date(x.ts).toLocaleDateString([], { day: 'numeric', month: 'short' });
+      links.push({ url, preview: attached && attached.url.replace(/\/$/, '') === url.replace(/\/$/, '') ? attached : undefined, meta: `${x.author === e.me ? 'You' : e.nameOf(x.author)} · ${when}` });
+    }
+  }
+  const label = { media: `Photos (${media.length})`, docs: `Documents (${docs.length})`, links: `Links (${links.length})` };
   return (
-    <Section title="Shared media and documents">
-      <div className="mb-3 flex gap-1">
-        {(['media', 'docs'] as const).map((t) => (
+    <Section title="Shared media, documents and links">
+      <div className="mb-3 flex flex-wrap gap-1">
+        {(['media', 'docs', 'links'] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
             className={`rounded-md px-2.5 py-1 text-[13px] font-medium ${tab === t ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface'}`}
           >
-            {t === 'media' ? `Photos (${media.length})` : `Documents (${docs.length})`}
+            {label[t]}
           </button>
         ))}
       </div>
-      {tab === 'media' ? (
+      {tab === 'links' ? (
+        links.length ? (
+          <ul className="space-y-0.5">
+            {links.map((l) => (
+              <LinkRow key={l.url} url={l.url} preview={l.preview} meta={l.meta} />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No links yet.</p>
+        )
+      ) : tab === 'media' ? (
         media.length ? (
           <div className="grid grid-cols-3 gap-1.5">
             {media.slice(-60).reverse().map((m) => (
