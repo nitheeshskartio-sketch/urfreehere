@@ -4,6 +4,9 @@
  * releases get none, so no card shows. Keep it short and friendly.
  */
 export const WHATS_NEW: Record<string, string[]> = {
+  '3.4': [
+    '🎬 Videos: send them with your photos (📎 → Photos & videos) and watch them right in Humble',
+  ],
   '3.3': [
     '🔗 Links: every link shared in a chat, next to Photos and Documents in the info panel',
     '🖼️ Link previews for every link in your chats (Settings → Privacy to turn off)',

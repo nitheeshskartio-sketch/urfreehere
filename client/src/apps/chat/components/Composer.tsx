@@ -2,7 +2,7 @@ import { Check, EyeOff, FileText, Flame, Hand, Handshake, Heart, Image as ImageI
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Avatar } from '../../../ui/avatar/Avatar';
 import { useEngine } from '../hooks';
-import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, classify } from '../lib/media';
+import { DOCUMENT_ACCEPT, MEDIA_ACCEPT, classify } from '../lib/media';
 import { rememberEmoji, searchEmoji } from '../lib/emoji';
 import type { LinkPreview, SendMode, StoredEvent } from '../lib/types';
 import { AttachmentPreview, type PendingAttachment } from './AttachmentPreview';
@@ -309,7 +309,8 @@ export function Composer({
       const g = p.gif;
       void e.sendGif(convId, { id: g.id, url: g.full.url, width: g.full.width, height: g.full.height, title: g.title }, p.sticker, reply, sendMode);
     } else {
-      const images = p.files.filter((f) => classify(f.name) === 'image');
+      // Photos and videos go together; everything else as documents.
+      const images = p.files.filter((f) => classify(f.name) === 'image' || classify(f.name) === 'video');
       const docs = p.files.filter((f) => !images.includes(f));
       // The caption goes with the first item sent.
       if (images.length) void e.sendFiles(convId, images, 'image', caption, reply, sendMode);
@@ -459,7 +460,7 @@ export function Composer({
               align="right"
               trigger={<Paperclip className="size-5" />}
               items={[
-                { label: 'Photos', icon: ImageIcon, onSelect: () => imageInput.current?.click() },
+                { label: 'Photos & videos', icon: ImageIcon, onSelect: () => imageInput.current?.click() },
                 { label: 'Document', icon: FileText, onSelect: () => docInput.current?.click() },
                 { label: 'Location', icon: MapPin, onSelect: () => setLocationOpen(true) },
                 { label: 'Poll', icon: BarChart3, hidden: !isGroup, onSelect: () => setPollOpen(true) },
@@ -609,7 +610,7 @@ export function Composer({
       <input
         ref={imageInput}
         type="file"
-        accept={IMAGE_ACCEPT}
+        accept={MEDIA_ACCEPT}
         multiple
         className="sr-only"
         tabIndex={-1}

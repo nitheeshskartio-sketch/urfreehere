@@ -292,7 +292,13 @@ export function ChatView({
     setShowJump(!near);
   };
 
-  const images = useMemo(() => events.filter((x) => x.kind === 'image' && !x.body.sticker && !x.body.viewOnce && !x.body.secret && e.hasFile(String(x.body.fileId))).map((x) => String(x.body.fileId)), [events, e]);
+  // Photos and videos, in order, for the full-screen viewer.
+  const gallery = useMemo(
+    () => events.filter((x) => (x.kind === 'image' || (x.kind === 'file' && x.body.video === true)) && !x.body.sticker && !x.body.viewOnce && !x.body.secret && e.hasFile(String(x.body.fileId))),
+    [events, e],
+  );
+  const images = useMemo(() => gallery.map((x) => String(x.body.fileId)), [gallery]);
+  const videoIds = useMemo(() => new Set(gallery.filter((x) => x.kind === 'file').map((x) => String(x.body.fileId))), [gallery]);
 
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const flash = (id: string) => {
@@ -892,6 +898,7 @@ export function ChatView({
           index={Math.min(viewer, images.length - 1)}
           onIndex={setViewer}
           onClose={() => setViewer(null)}
+          isVideo={(id) => videoIds.has(id)}
           title={(id) => sanitizeName(events.find((x) => x.body.fileId === id)?.body.name)}
         />
       )}

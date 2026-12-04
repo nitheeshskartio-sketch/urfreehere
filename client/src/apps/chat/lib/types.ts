@@ -166,6 +166,12 @@ export interface FileBody {
   /** Tiny inline preview for images (data URL), shown before the full image arrives. */
   thumb?: string;
   caption?: string;
+  /** A video (played in the app). */
+  video?: boolean;
+  /** Video: a frame shown before it plays (data URL, up to 360 px). */
+  poster?: string;
+  /** Video or voice length in seconds. */
+  duration?: number;
 }
 
 export interface LocationBody {

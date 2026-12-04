@@ -1,4 +1,4 @@
-import { Ban, Check, CheckCheck, CheckSquare, MessageCircle, Smile, SmilePlus, Star, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, Film, Play, Check, CheckCheck, CheckSquare, MessageCircle, Smile, SmilePlus, Star, CircleAlert, Copy, Eye, EyeOff, EllipsisVertical, Flame, Forward, Download, ExternalLink, FileText, ImageOff, LoaderCircle, MapPin, Pencil, Reply, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { GestureCard, PromiseCard } from './Promise';
@@ -82,7 +82,7 @@ export function Message({
     setMoreAt(r ? { x: r.left, y: r.bottom + 4 } : { x: window.innerWidth / 2 - 160, y: window.innerHeight / 2 - 170 });
   };
   const sticker = (event.kind === 'gif' || event.kind === 'image') && !!(body as { sticker?: boolean }).sticker && !viewOnce;
-  const media = (event.kind === 'image' || event.kind === 'location' || event.kind === 'gif') && !viewOnce;
+  const media = (event.kind === 'image' || event.kind === 'location' || event.kind === 'gif' || (event.kind === 'file' && body.video === true)) && !viewOnce;
   const fullTime = new Date(event.ts).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const revoked = !!event.local.revoked;
   const reactions = e.reactionsOf(event.id);
@@ -341,6 +341,8 @@ export function Message({
                     <VoiceNote fileId={String(body.fileId)} duration={typeof body.duration === 'number' ? body.duration : undefined} mine={mine} />
                     {!e.hasFile(String(body.fileId)) && <TransferStatus fileId={String(body.fileId)} size={Number(body.size)} />}
                   </div>
+                ) : body.video === true ? (
+                  <VideoContent body={body as unknown as FileBody} onOpen={onOpenImage} />
                 ) : (
                   <FileContent body={body as unknown as FileBody} />
                 ))}
@@ -782,6 +784,57 @@ function ImageContent({ body, onOpen }: { body: FileBody; onOpen: (fileId: strin
   );
 }
 
+/** "1:05" from seconds. */
+function clock(s: number) {
+  const t = Math.max(0, Math.round(s));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** A video in the chat: its poster frame with ▶ and the length. Tap to play it in the viewer. */
+function VideoContent({ body, onOpen }: { body: FileBody; onOpen: (fileId: string) => void }) {
+  const url = useFileUrl(body.fileId);
+  const ratio = body.width && body.height ? Math.min(1.6, Math.max(0.56, body.height / body.width)) : 0.5625;
+  const cover = body.poster ?? body.thumb;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => url && onOpen(body.fileId)}
+        className="relative block w-[280px] max-w-full overflow-hidden rounded-xl bg-black"
+        style={{ aspectRatio: `1 / ${ratio}` }}
+        aria-label={url ? 'Play video' : 'Video loading'}
+      >
+        {cover ? (
+          <img src={cover} alt={body.caption ?? 'Video'} className={`size-full object-cover ${body.poster ? '' : 'scale-110 blur-md'}`} draggable={false} />
+        ) : url ? (
+          <video src={url} muted playsInline preload="metadata" className="size-full object-cover" />
+        ) : (
+          <span className="flex size-full items-center justify-center text-white/60">
+            <Film className="size-7" />
+          </span>
+        )}
+        <span className="pointer-events-none absolute inset-0 grid place-items-center">
+          <span className={`grid size-12 place-items-center rounded-full text-white shadow-lg ${url ? 'bg-black/55' : 'bg-black/35'}`}>
+            {url ? <Play className="size-5 translate-x-0.5" fill="currentColor" /> : <Film className="size-5" />}
+          </span>
+        </span>
+        {typeof body.duration === 'number' && (
+          <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/60 px-1.5 py-px text-[11.5px] font-medium tabular-nums text-white">{clock(body.duration)}</span>
+        )}
+      </button>
+      {!url && (
+        <div className="px-2 pt-1.5">
+          <TransferStatus fileId={body.fileId} size={body.size} />
+        </div>
+      )}
+      {body.caption && <p className="whitespace-pre-wrap break-words px-2 pt-1.5 text-[14.5px]">{linkify(body.caption)}</p>}
+    </div>
+  );
+}
+
 function FileContent({ body }: { body: FileBody }) {
   const e = useEngine();
   const url = useFileUrl(body.fileId);
@@ -1000,7 +1053,13 @@ function ViewOnceViewer({ snapshot, onClose }: { snapshot: ViewOnceSnapshot; onC
           </figure>
         )}
         {snapshot.kind === 'gif' && <img src={String(b.url)} alt="" referrerPolicy="no-referrer" className="max-h-full max-w-full object-contain" />}
-        {snapshot.kind === 'file' && snapshot.url && (
+        {snapshot.kind === 'file' && snapshot.url && b.video === true && (
+          <figure className="flex max-h-full flex-col items-center gap-3">
+            <video src={snapshot.url} controls autoPlay playsInline controlsList="nodownload" className="max-h-[80vh] max-w-full bg-black" />
+            {typeof b.caption === 'string' && b.caption && <figcaption className="max-w-xl text-center text-[15px] text-white/85">{b.caption}</figcaption>}
+          </figure>
+        )}
+        {snapshot.kind === 'file' && snapshot.url && b.video !== true && (
           <div className="rounded-lg bg-white/10 p-6 text-center">
             <FileText className="mx-auto size-10" />
             <p className="mt-3 font-semibold">{sanitizeName(b.name)}</p>

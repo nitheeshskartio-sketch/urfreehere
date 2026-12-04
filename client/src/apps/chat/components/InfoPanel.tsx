@@ -1,4 +1,4 @@
-import { Ban, BellOff, Camera, Copy, ShieldAlert, Tag, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { Ban, Play, BellOff, Camera, Copy, ShieldAlert, Tag, Crown, EllipsisVertical, FileText, LogOut, Pencil, Server, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
@@ -518,8 +518,8 @@ function SharedMedia({ events }: { events: StoredEvent[] }) {
   const [tab, setTab] = useState<'media' | 'docs' | 'links'>('media');
   // Secret and view-once items never appear here.
   const visible = events.filter((x) => !x.local.revoked && !x.local.deleted && !x.local.expired && !x.body.viewOnce && !x.body.secret);
-  const media = visible.filter((x) => x.kind === 'image');
-  const docs = visible.filter((x) => x.kind === 'file');
+  const media = visible.filter((x) => (x.kind === 'image' && !x.body.sticker) || (x.kind === 'file' && x.body.video === true));
+  const docs = visible.filter((x) => x.kind === 'file' && x.body.video !== true && x.body.voice !== true);
   // Every link shared in the chat, newest first (each link once).
   const links: { url: string; preview?: LinkPreview; meta: string }[] = [];
   const seen = new Set<string>();
@@ -534,7 +534,7 @@ function SharedMedia({ events }: { events: StoredEvent[] }) {
       links.push({ url, preview: attached && attached.url.replace(/\/$/, '') === url.replace(/\/$/, '') ? attached : undefined, meta: `${x.author === e.me ? 'You' : e.nameOf(x.author)} · ${when}` });
     }
   }
-  const label = { media: `Photos (${media.length})`, docs: `Documents (${docs.length})`, links: `Links (${links.length})` };
+  const label = { media: `${media.some((x) => x.kind === 'file') ? 'Photos & videos' : 'Photos'} (${media.length})`, docs: `Documents (${docs.length})`, links: `Links (${links.length})` };
   return (
     <Section title="Shared media, documents and links">
       <div className="mb-3 flex flex-wrap gap-1">
@@ -584,6 +584,19 @@ function SharedMedia({ events }: { events: StoredEvent[] }) {
 
 function MediaThumb({ body }: { body: FileBody }) {
   const url = useFileUrl(body.fileId);
+  if (body.video) {
+    const cover = body.poster ?? body.thumb;
+    return (
+      <a href={url ?? undefined} download={sanitizeName(body.name)} className="relative block aspect-square overflow-hidden rounded-md bg-black" aria-label={`Download video ${sanitizeName(body.name)}`}>
+        {cover && <img src={cover} alt="" className={`size-full object-cover ${body.poster ? '' : 'blur-sm'}`} />}
+        <span className="pointer-events-none absolute inset-0 grid place-items-center">
+          <span className="grid size-7 place-items-center rounded-full bg-black/55 text-white">
+            <Play className="size-3.5 translate-x-px" fill="currentColor" />
+          </span>
+        </span>
+      </a>
+    );
+  }
   return (
     <a href={url ?? undefined} download={sanitizeName(body.name)} className="block aspect-square overflow-hidden rounded-md bg-subtle" aria-label={`Download ${sanitizeName(body.name)}`}>
       {url ? <img src={url} alt="" className="size-full object-cover" /> : body.thumb ? <img src={body.thumb} alt="" className="size-full object-cover blur-sm" /> : null}

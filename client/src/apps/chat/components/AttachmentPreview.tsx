@@ -1,10 +1,10 @@
-import { CircleAlert, FileText, Plus, SendHorizontal, X } from 'lucide-react';
+import { CircleAlert, FileText, Play, Plus, SendHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '../../../lib/format';
 import { Button } from '../../../ui/Button';
 import { Modal } from '../../../ui/Modal';
 import type { GifItem } from '../lib/giphy';
-import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, classify, validateOutgoing } from '../lib/media';
+import { DOCUMENT_ACCEPT, MEDIA_ACCEPT, classify, validateOutgoing } from '../lib/media';
 import type { SendMode } from '../lib/types';
 import { SendModeChooser } from './SendModeChooser';
 
@@ -33,20 +33,23 @@ export function AttachmentPreview({
   const addRef = useRef<HTMLInputElement>(null);
 
   // Object URLs for image thumbnails, released when the preview closes.
-  const urls = useMemo(() => new Map(files.filter((f) => classify(f.name) === 'image').map((f) => [f, URL.createObjectURL(f)])), [files]);
+  const urls = useMemo(() => new Map(files.filter((f) => classify(f.name) === 'image' || classify(f.name) === 'video').map((f) => [f, URL.createObjectURL(f)])), [files]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
 
   const items = files.map((f) => ({ file: f, error: validateOutgoing(f, pending.type === 'files' && pending.as === 'image' ? 'image' : 'document') }));
   const sendable = pending.type === 'gif' ? 1 : items.filter((i) => !i.error).length;
   const isGif = pending.type === 'gif';
   const images = items.filter((i) => classify(i.file.name) === 'image').length;
+  const videos = items.filter((i) => classify(i.file.name) === 'video').length;
   const title = isGif
     ? `Send ${pending.sticker ? 'sticker' : 'GIF'}`
     : items.length === 1
       ? images
         ? 'Send photo'
-        : 'Send file'
-      : `Send ${items.length} ${images === items.length ? 'photos' : 'items'}`;
+        : videos
+          ? 'Send video'
+          : 'Send file'
+      : `Send ${items.length} ${images === items.length ? 'photos' : videos === items.length ? 'videos' : 'items'}`;
 
   const submit = () => {
     if (!sendable) return;
@@ -98,7 +101,16 @@ export function AttachmentPreview({
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {items.map(({ file, error }, i) => (
                 <div key={`${file.name}-${i}`} className={`relative overflow-hidden rounded-md border ${error ? 'border-danger/50' : 'border-line'} bg-canvas`}>
-                  {urls.get(file) ? (
+                  {urls.get(file) && classify(file.name) === 'video' ? (
+                    <div className="relative">
+                      <video src={urls.get(file)} muted playsInline preload="metadata" className="aspect-square w-full bg-black object-cover" />
+                      <span className="pointer-events-none absolute inset-0 grid place-items-center">
+                        <span className="grid size-9 place-items-center rounded-full bg-black/55 text-white">
+                          <Play className="size-4 translate-x-px" fill="currentColor" />
+                        </span>
+                      </span>
+                    </div>
+                  ) : urls.get(file) ? (
                     <img src={urls.get(file)} alt={file.name} className="aspect-square w-full object-cover" />
                   ) : (
                     <div className="flex aspect-square flex-col items-center justify-center gap-1.5 p-2 text-center">
@@ -136,7 +148,7 @@ export function AttachmentPreview({
               ref={addRef}
               type="file"
               multiple
-              accept={pending.type === 'files' && pending.as === 'image' ? IMAGE_ACCEPT : `${IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`}
+              accept={pending.type === 'files' && pending.as === 'image' ? MEDIA_ACCEPT : `${MEDIA_ACCEPT},${DOCUMENT_ACCEPT}`}
               className="sr-only"
               tabIndex={-1}
               onChange={(ev) => {

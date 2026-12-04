@@ -13,7 +13,7 @@ import {
   type SignedInvite,
 } from './groups';
 import { createIdentity, identityFromCode, isPublicJwk, keyMatchesId, sign, signable, verify, type Identity } from './identity';
-import { AUDIO_TYPES, AUTO_DOWNLOAD_LIMIT, MAX_FILE_SIZE, classify, extOf, imageInfo, isRealImage, mimeFor, sanitizeName, validateOutgoing, type FileClass } from './media';
+import { AUDIO_TYPES, AUTO_DOWNLOAD_LIMIT, MAX_FILE_SIZE, classify, extOf, imageInfo, isRealImage, isRealVideo, mimeFor, sanitizeName, validateOutgoing, videoInfo, type FileClass } from './media';
 import { PeerSession, type ChatSession } from './peer';
 import { RelaySession } from './relay';
 import { ChatSignaling, lookupInvite, type AccountInfo, type AccountLinks, type AuthMode, type InviteLookup, type JoinRequest, type SignalData, type SignalingStatus } from './signaling';
@@ -337,15 +337,19 @@ function validEvent(e: unknown): e is ChatEvent {
     case 'image':
     case 'file': {
       const cls = classify(String(b.name ?? ''));
-      if (!cls || (x.kind === 'image' && cls !== 'image')) return false;
+      if (!cls || (x.kind === 'image' && cls !== 'image') || (cls === 'video' && x.kind !== 'file')) return false;
       if (typeof b.fileId !== 'string' || b.fileId.length > 64) return false;
+      // Video: played in the app, with a poster frame shown before it plays.
+      if (b.video !== undefined && (b.video !== true || cls !== 'video')) return false;
+      if (b.poster !== undefined && (typeof b.poster !== 'string' || !b.poster.startsWith('data:image/') || b.poster.length > 60_000)) return false;
+      if ((b.width !== undefined && !(typeof b.width === 'number' && b.width > 0 && b.width < 20_000)) || (b.height !== undefined && !(typeof b.height === 'number' && b.height > 0 && b.height < 20_000))) return false;
       if (!Number.isInteger(b.size) || (b.size as number) < 1 || (b.size as number) > MAX_FILE_SIZE) return false;
       if (typeof b.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(b.sha256)) return false;
       if (b.thumb !== undefined && (typeof b.thumb !== 'string' || !b.thumb.startsWith('data:image/') || b.thumb.length > 12_000)) return false;
       if (b.caption !== undefined && (typeof b.caption !== 'string' || b.caption.length > 1000)) return false;
       // Voice message: an audio file with its length in seconds.
       if (b.voice !== undefined && (b.voice !== true || x.kind !== 'file' || !(extOf(String(b.name)) in AUDIO_TYPES))) return false;
-      if (b.duration !== undefined && (typeof b.duration !== 'number' || b.duration < 0 || b.duration > 3600)) return false;
+      if (b.duration !== undefined && (typeof b.duration !== 'number' || b.duration < 0 || b.duration > (b.video === true ? 36_000 : 3600))) return false;
       return true;
     }
     case 'location':
@@ -1307,7 +1311,7 @@ export class ChatEngine {
     // Never reveal a secret or view-once message in previews, replies, search or notifications.
     const fl = e.body as Record<string, unknown>;
     if (fl.viewOnce === true && e.kind !== 'op') {
-      const what = e.kind === 'image' ? 'photo' : e.kind === 'gif' ? (fl.sticker ? 'sticker' : 'GIF') : e.kind === 'file' ? 'file' : e.kind === 'location' ? 'location' : 'message';
+      const what = e.kind === 'image' ? 'photo' : e.kind === 'gif' ? (fl.sticker ? 'sticker' : 'GIF') : e.kind === 'file' ? (fl.video === true ? 'video' : 'file') : e.kind === 'location' ? 'location' : 'message';
       return `View once ${what}`;
     }
     if (fl.secret === true && e.kind !== 'op') return 'Secret message';
@@ -1318,6 +1322,7 @@ export class ChatEngine {
       case 'image':
         return b.sticker === true ? 'Sticker' : b.caption ? `Photo: ${b.caption}` : 'Photo';
       case 'file':
+        if (b.video === true) return b.caption ? `🎬 Video: ${b.caption}` : `🎬 Video${typeof b.duration === 'number' ? ` (${fmtSecs(b.duration)})` : ''}`;
         return b.voice === true ? `🎤 Voice message${typeof b.duration === 'number' ? ` (${fmtSecs(b.duration)})` : ''}` : sanitizeName(b.name);
       case 'location':
         return b.label ? `Location: ${b.label}` : 'Location';
@@ -2200,7 +2205,7 @@ export class ChatEngine {
     if (e.kind === 'image' || e.kind === 'file') {
       const rec = await db.get<{ fileId: string; blob: Blob }>('files', String(b.fileId));
       if (!rec) return null; // not downloaded yet
-      const type = e.kind === 'image' ? mimeFor(String(b.name)) : 'application/octet-stream';
+      const type = e.kind === 'image' || (b.video === true && classify(String(b.name)) === 'video') ? mimeFor(String(b.name)) : 'application/octet-stream';
       url = URL.createObjectURL(rec.blob.slice(0, rec.blob.size, type));
     }
     const snapshot: ViewOnceSnapshot = { kind: e.kind, author: e.author, ts: e.ts, body: { ...b }, url };
@@ -2386,6 +2391,10 @@ export class ChatEngine {
           this.toast(`${file.name} isn't a valid image.`, 'error');
           continue;
         }
+        if (cls === 'video' && !(await isRealVideo(file))) {
+          this.toast(`${file.name} isn't a video this app can send.`, 'error');
+          continue;
+        }
         const fileId = randomId();
         const sha256 = await sha256Hex(await file.arrayBuffer());
         const body: Record<string, unknown> = {
@@ -2396,6 +2405,7 @@ export class ChatEngine {
           sha256,
         };
         if (cls === 'image') Object.assign(body, await imageInfo(file).catch(() => ({})));
+        if (cls === 'video') Object.assign(body, { video: true }, await videoInfo(file).catch(() => ({})));
         if (caption && i === 0) body.caption = caption.slice(0, 1000);
         withMode(body, mode);
         const blob = new Blob([file], { type: mimeFor(file.name) });
@@ -2846,7 +2856,8 @@ export class ChatEngine {
     const type = e ? mimeFor(String((e.body as Record<string, unknown>).name)) : 'application/octet-stream';
     // Images display inline; everything else is handed to the browser as an opaque download.
     // Voice messages keep their audio type so every browser can play them.
-    const inline = e?.kind === 'image' || (e?.body as Record<string, unknown> | undefined)?.voice === true;
+    const fb = e?.body as Record<string, unknown> | undefined;
+    const inline = e?.kind === 'image' || fb?.voice === true || (fb?.video === true && classify(String(fb.name)) === 'video');
     const blob = inline ? rec.blob.slice(0, rec.blob.size, type) : rec.blob.slice(0, rec.blob.size, 'application/octet-stream');
     const url = URL.createObjectURL(blob);
     this.fileUrls.set(fileId, url);
@@ -2933,6 +2944,10 @@ export class ChatEngine {
         this.fileRequests.delete(rid);
         if (e.kind === 'image' && !(await isRealImage(blob))) {
           this.transfers.set(req.fileId, { status: 'failed', reason: "This file isn't a valid image." });
+          return this.notify();
+        }
+        if ((e.body as Record<string, unknown>).video === true && !(await isRealVideo(blob))) {
+          this.transfers.set(req.fileId, { status: 'failed', reason: "This file isn't a valid video." });
           return this.notify();
         }
         await db.put('files', { fileId: req.fileId, blob });
